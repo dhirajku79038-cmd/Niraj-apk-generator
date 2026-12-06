@@ -75,60 +75,30 @@ jobs:
         with:
           gradle-version: '8.5'
 
-      - name: Ensure Android Gradle Project Files Exist
+      - name: Auto-Organize & Prepare Android Project Structure
         run: |
-          if [ ! -f "settings.gradle" ] && [ ! -f "settings.gradle.kts" ]; then
-            cat > settings.gradle <<'EOF'
-          pluginManagement {
-              repositories {
-                  google()
-                  mavenCentral()
-                  gradlePluginPortal()
-              }
-          }
-          dependencyResolutionManagement {
-              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-              repositories {
-                  google()
-                  mavenCentral()
-              }
-          }
-          rootProject.name = "WebToAPK"
-          include ':app'
-          EOF
-          fi
+          python3 - << 'EOF'
+          import glob, os, shutil
 
-          if [ ! -f "build.gradle" ] && [ ! -f "build.gradle.kts" ]; then
-            cat > build.gradle <<'EOF'
-          plugins {
-              id 'com.android.application' version '8.2.2' apply false
-          }
-          EOF
-          fi
+          os.makedirs("app/src/main/java", exist_ok=True)
+          os.makedirs("app/src/main/res/values", exist_ok=True)
 
-          if [ ! -f "gradle.properties" ]; then
-            cat > gradle.properties <<'EOF'
-          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
-          android.useAndroidX=true
-          android.nonTransitiveRClass=true
-          EOF
-          fi
+          # Detect if app build.gradle was accidentally placed at root
+          if os.path.exists("build.gradle"):
+              with open("build.gradle", "r", encoding="utf-8") as f:
+                  root_g = f.read()
+              if "com.android.application" in root_g and "apply false" not in root_g:
+                  shutil.move("build.gradle", "app/build.gradle")
 
-          mkdir -p app/src/main/java
-          if [ ! -f "app/src/main/AndroidManifest.xml" ] && [ -f "AndroidManifest.xml" ]; then
-            mv "AndroidManifest.xml" "app/src/main/AndroidManifest.xml"
-          fi
-          if [ ! -f "app/src/main/java/MainActivity.java" ] && [ -f "MainActivity.java" ]; then
-            mv "MainActivity.java" "app/src/main/java/MainActivity.java"
-          fi
-          if [ ! -f "app/build.gradle" ] && [ ! -f "app/build.gradle.kts" ]; then
-            if [ -f "app/build.gradle.txt" ]; then
-              mv "app/build.gradle.txt" "app/build.gradle"
-            elif [ -f "app-build.gradle" ]; then
-              mv "app-build.gradle" "app/build.gradle"
-            else
-              cat > app/build.gradle <<'EOF'
-          plugins {
+          if not os.path.exists("app/build.gradle") and not os.path.exists("app/build.gradle.kts"):
+              for candidate in ["app/build.gradle.txt", "app-build.gradle", "app-build.gradle.txt"]:
+                  if os.path.exists(candidate):
+                      shutil.move(candidate, "app/build.gradle")
+                      break
+
+          if not os.path.exists("app/build.gradle") and not os.path.exists("app/build.gradle.kts"):
+              with open("app/build.gradle", "w", encoding="utf-8") as f:
+                  f.write("""plugins {
               id 'com.android.application'
           }
           android {
@@ -161,9 +131,52 @@ jobs:
               implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
               implementation 'androidx.core:core:1.13.1'
           }
+          """)
+
+          if not os.path.exists("settings.gradle") and not os.path.exists("settings.gradle.kts"):
+              with open("settings.gradle", "w", encoding="utf-8") as f:
+                  f.write("""pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "WebToAPK"
+          include ':app'
+          """)
+
+          if not os.path.exists("build.gradle") and not os.path.exists("build.gradle.kts"):
+              with open("build.gradle", "w", encoding="utf-8") as f:
+                  f.write("""plugins {
+              id 'com.android.application' version '8.2.2' apply false
+          }
+          """)
+
+          if not os.path.exists("gradle.properties"):
+              with open("gradle.properties", "w", encoding="utf-8") as f:
+                  f.write("""org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          android.nonTransitiveRClass=true
+          """)
+
+          if not os.path.exists("app/src/main/AndroidManifest.xml"):
+              found_manifest = glob.glob("**/AndroidManifest.xml", recursive=True)
+              if found_manifest:
+                  shutil.move(found_manifest[0], "app/src/main/AndroidManifest.xml")
+
+          if not os.path.exists("app/src/main/java/MainActivity.java"):
+              found_java = glob.glob("**/MainActivity.java", recursive=True)
+              if found_java and found_java[0] != "app/src/main/java/MainActivity.java":
+                  shutil.move(found_java[0], "app/src/main/java/MainActivity.java")
           EOF
-            fi
-          fi
 
       - name: Inject Dynamic App Configuration (Safe Escaping)
         env:
