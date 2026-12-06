@@ -1,0 +1,586 @@
+package __PACKAGE_NAME__;
+
+import android.Manifest;
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.app.DownloadManager;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Environment;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.webkit.CookieManager;
+import android.webkit.GeolocationPermissions;
+import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
+import android.webkit.URLUtil;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.app.ActivityCompat;
+import androidx.core.app.NotificationCompat;
+import androidx.core.content.ContextCompat;
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
+
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public class MainActivity extends AppCompatActivity {
+
+    // Injected dynamically by GitHub Actions (build-apk.yml)
+    private static final String BASE_WEB_URL = "__WEB_URL__";
+    private static final String GAS_API_URL = "__GAS_API_URL__";
+    private static final String DEFAULT_THEME_COLOR = "__THEME_COLOR__";
+    private static final boolean DEFAULT_SPLASH_ENABLED = __SPLASH_ENABLED__;
+    private static final boolean DEFAULT_BOTTOM_NAV_ENABLED = __BOTTOM_NAV_ENABLED__;
+    private static final boolean DEFAULT_FLOATING_CALL_ENABLED = __FLOATING_CALL_ENABLED__;
+    private static final boolean DEFAULT_PULL_TO_REFRESH_ENABLED = __PULL_TO_REFRESH_ENABLED__;
+    private static final boolean DEFAULT_ZOOM_ENABLED = __ZOOM_ENABLED__;
+
+    private static final int PERMISSION_REQUEST_CODE = 1001;
+    private static final String NOTIF_CHANNEL_ID = "webtoapk_broadcast_channel";
+
+    private WebView webView;
+    private SwipeRefreshLayout swipeRefreshLayout;
+    private LinearLayout bottomNavBar;
+    private Button floatingCallBtn;
+    private FrameLayout splashOverlay;
+    private LinearLayout killSwitchOverlay;
+    private TextView killSwitchMessageView;
+
+    private ValueCallback<Uri[]> filePathCallback;
+    private ActivityResultLauncher<Intent> fileChooserLauncher;
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+
+    private String activeWebUrl = BASE_WEB_URL;
+    private String activeThemeColor = DEFAULT_THEME_COLOR;
+    private boolean activeZoomEnabled = DEFAULT_ZOOM_ENABLED;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        fileChooserLauncher = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(),
+            result -> {
+                if (filePathCallback == null) return;
+                Uri[] results = null;
+                if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {
+                    Intent data = result.getData();
+                    if (data.getClipData() != null) {
+                        int count = data.getClipData().getItemCount();
+                        results = new Uri[count];
+                        for (int i = 0; i < count; i++) {
+                            results[i] = data.getClipData().getItemAt(i).getUri();
+                        }
+                    } else if (data.getData() != null) {
+                        results = new Uri[]{data.getData()};
+                    }
+                }
+                filePathCallback.onReceiveValue(results);
+                filePathCallback = null;
+            }
+        );
+
+        buildLayoutProgrammatically();
+        configureWebView();
+        createNotificationChannel();
+        requestAllRuntimePermissions();
+
+        String launchTarget = getIntent().getStringExtra("targetUrl");
+        if (launchTarget != null && !launchTarget.isEmpty()) {
+            loadZeroCacheUrl(launchTarget);
+        } else {
+            fetchRemoteConfigAndLoad();
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        String targetUrl = intent.getStringExtra("targetUrl");
+        if (targetUrl != null && !targetUrl.isEmpty()) {
+            loadZeroCacheUrl(targetUrl);
+        }
+    }
+
+    private void buildLayoutProgrammatically() {
+        FrameLayout root = new FrameLayout(this);
+        root.setLayoutParams(new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+
+        LinearLayout mainColumn = new LinearLayout(this);
+        mainColumn.setOrientation(LinearLayout.VERTICAL);
+        mainColumn.setLayoutParams(new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+
+        swipeRefreshLayout = new SwipeRefreshLayout(this);
+        swipeRefreshLayout.setEnabled(DEFAULT_PULL_TO_REFRESH_ENABLED);
+        LinearLayout.LayoutParams webParams = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.0f
+        );
+        swipeRefreshLayout.setLayoutParams(webParams);
+
+        webView = new WebView(this);
+        webView.setLayoutParams(new ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+        swipeRefreshLayout.addView(webView);
+        swipeRefreshLayout.setOnChildScrollUpCallback((parent, child) -> webView != null && webView.getScrollY() > 0);
+        swipeRefreshLayout.setOnRefreshListener(() -> {
+            if (webView != null) {
+                webView.clearCache(true);
+                webView.reload();
+            }
+        });
+
+        mainColumn.addView(swipeRefreshLayout);
+
+        bottomNavBar = new LinearLayout(this);
+        bottomNavBar.setOrientation(LinearLayout.HORIZONTAL);
+        bottomNavBar.setBackgroundColor(Color.parseColor("#0F172A"));
+        bottomNavBar.setPadding(16, 12, 16, 12);
+        bottomNavBar.setVisibility(DEFAULT_BOTTOM_NAV_ENABLED ? View.VISIBLE : View.GONE);
+
+        addNavButton(bottomNavBar, "Back", v -> { if (webView.canGoBack()) webView.goBack(); });
+        addNavButton(bottomNavBar, "Home", v -> loadZeroCacheUrl(activeWebUrl));
+        addNavButton(bottomNavBar, "Reload", v -> { webView.clearCache(true); webView.reload(); });
+        addNavButton(bottomNavBar, "Forward", v -> { if (webView.canGoForward()) webView.goForward(); });
+        mainColumn.addView(bottomNavBar);
+
+        root.addView(mainColumn);
+
+        floatingCallBtn = new Button(this);
+        floatingCallBtn.setText("Call");
+        floatingCallBtn.setTextColor(Color.WHITE);
+        floatingCallBtn.setAllCaps(false);
+        floatingCallBtn.setPadding(40, 20, 40, 20);
+        applyRoundedTint(floatingCallBtn, activeThemeColor, 999f);
+        FrameLayout.LayoutParams fabParams = new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        fabParams.gravity = Gravity.BOTTOM | Gravity.END;
+        fabParams.setMargins(0, 0, 36, DEFAULT_BOTTOM_NAV_ENABLED ? 168 : 48);
+        floatingCallBtn.setLayoutParams(fabParams);
+        floatingCallBtn.setVisibility(DEFAULT_FLOATING_CALL_ENABLED ? View.VISIBLE : View.GONE);
+        floatingCallBtn.setOnClickListener(v -> {
+            webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('w2a-floating-call'));", null);
+        });
+        root.addView(floatingCallBtn);
+
+        splashOverlay = new FrameLayout(this);
+        splashOverlay.setBackgroundColor(Color.parseColor("#0F172A"));
+        splashOverlay.setVisibility(DEFAULT_SPLASH_ENABLED ? View.VISIBLE : View.GONE);
+        ProgressBar spinner = new ProgressBar(this);
+        FrameLayout.LayoutParams spinParams = new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        spinParams.gravity = Gravity.CENTER;
+        splashOverlay.addView(spinner, spinParams);
+        root.addView(splashOverlay);
+
+        killSwitchOverlay = new LinearLayout(this);
+        killSwitchOverlay.setOrientation(LinearLayout.VERTICAL);
+        killSwitchOverlay.setGravity(Gravity.CENTER);
+        killSwitchOverlay.setBackgroundColor(Color.parseColor("#0F172A"));
+        killSwitchOverlay.setPadding(64, 64, 64, 64);
+        killSwitchOverlay.setVisibility(View.GONE);
+
+        TextView ksTitle = new TextView(this);
+        ksTitle.setText("Service Temporarily Paused");
+        ksTitle.setTextColor(Color.WHITE);
+        ksTitle.setTextSize(20);
+        ksTitle.setGravity(Gravity.CENTER);
+        killSwitchOverlay.addView(ksTitle);
+
+        killSwitchMessageView = new TextView(this);
+        killSwitchMessageView.setTextColor(Color.parseColor("#94A3B8"));
+        killSwitchMessageView.setTextSize(14);
+        killSwitchMessageView.setGravity(Gravity.CENTER);
+        killSwitchMessageView.setPadding(0, 24, 0, 40);
+        killSwitchOverlay.addView(killSwitchMessageView);
+
+        Button retryBtn = new Button(this);
+        retryBtn.setText("Check Status");
+        retryBtn.setTextColor(Color.WHITE);
+        retryBtn.setAllCaps(false);
+        applyRoundedTint(retryBtn, activeThemeColor, 24f);
+        retryBtn.setOnClickListener(v -> fetchRemoteConfigAndLoad());
+        killSwitchOverlay.addView(retryBtn);
+
+        root.addView(killSwitchOverlay);
+        setContentView(root);
+    }
+
+    private void addNavButton(LinearLayout parent, String label, View.OnClickListener listener) {
+        Button btn = new Button(this);
+        btn.setText(label);
+        btn.setTextColor(Color.WHITE);
+        btn.setBackgroundColor(Color.TRANSPARENT);
+        btn.setAllCaps(false);
+        btn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
+        btn.setOnClickListener(listener);
+        parent.addView(btn);
+    }
+
+    private void applyRoundedTint(Button btn, String hex, float radius) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setCornerRadius(radius);
+        try {
+            shape.setColor(Color.parseColor(hex));
+        } catch (Exception ignored) {
+            shape.setColor(Color.parseColor("#2563EB"));
+        }
+        btn.setBackground(shape);
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private void configureWebView() {
+        WebSettings settings = webView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setGeolocationEnabled(true);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        settings.setAllowFileAccess(true);
+        settings.setAllowContentAccess(true);
+
+        applyZoomSettings(activeZoomEnabled);
+        settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        webView.clearCache(true);
+        webView.clearHistory();
+
+        CookieManager cookieManager = CookieManager.getInstance();
+        cookieManager.setAcceptCookie(true);
+        cookieManager.setAcceptThirdPartyCookies(webView, true);
+
+        webView.addJavascriptInterface(new AndroidBridge(), "AndroidBridge");
+
+        webView.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> {
+            try {
+                DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url));
+                request.setMimeType(mimeType);
+                String filename = URLUtil.guessFileName(url, contentDisposition, mimeType);
+                request.setTitle(filename);
+                request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, filename);
+                DownloadManager dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+                if (dm != null) {
+                    dm.enqueue(request);
+                    Toast.makeText(MainActivity.this, "Downloading " + filename, Toast.LENGTH_SHORT).show();
+                }
+            } catch (Exception e) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                } catch (Exception ignored) {}
+            }
+        });
+
+        webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                String url = uri.toString();
+                String scheme = uri.getScheme();
+                if (scheme != null && (scheme.equals("http") || scheme.equals("https"))) {
+                    return false;
+                }
+                try {
+                    if (url.startsWith("intent://")) {
+                        Intent intent = Intent.parseUri(url, Intent.URI_INTENT_SCHEME);
+                        if (intent != null) {
+                            startActivity(intent);
+                            return true;
+                        }
+                    }
+                    startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                } catch (Exception ignored) {}
+                return true;
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                if (swipeRefreshLayout.isRefreshing()) {
+                    swipeRefreshLayout.setRefreshing(false);
+                }
+                injectClientSync(view);
+                if (!activeZoomEnabled) {
+                    view.evaluateJavascript("(function(){var m=document.querySelector('meta[name=viewport]');if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}m.content='width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no';})();", null);
+                }
+                if (splashOverlay.getVisibility() == View.VISIBLE) {
+                    splashOverlay.setVisibility(View.GONE);
+                }
+            }
+        });
+
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onPermissionRequest(final PermissionRequest request) {
+                runOnUiThread(() -> request.grant(request.getResources()));
+            }
+
+            @Override
+            public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
+                callback.invoke(origin, true, false);
+            }
+
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> filePathCallback, FileChooserParams fileChooserParams) {
+                if (MainActivity.this.filePathCallback != null) {
+                    MainActivity.this.filePathCallback.onReceiveValue(null);
+                }
+                MainActivity.this.filePathCallback = filePathCallback;
+
+                Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("*/*");
+                intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                fileChooserLauncher.launch(Intent.createChooser(intent, "Select File"));
+                return true;
+            }
+        });
+    }
+
+
+    private void injectClientSync(WebView view) {
+        if (GAS_API_URL == null || GAS_API_URL.isEmpty() || GAS_API_URL.startsWith("__")) return;
+        String safeApi = GAS_API_URL.replace("\\", "\\\\").replace("'", "\\'");
+        String b64Script = "LyoqCiAqIFdlYi10by1BUEsgU3R1ZGlvIOKAlCBDbGllbnQgU3luYyAmIExpdmUgVGVsZW1ldHJ5IFNjcmlwdCAoY2xpZW50LXN5bmMuanMpCiAqIEVtYmVkIGluIHlvdXIgaG9zdGVkIHdlYiBhcHAgKE5ldGxpZnkvVmVyY2VsL2V0Yy4pIGJlZm9yZSA8L2JvZHk+OgogKiA8c2NyaXB0IHNyYz0iY2xpZW50LXN5bmMuanMiIGRhdGEtYXBpPSJZT1VSX0dPT0dMRV9BUFBTX1NDUklQVF9XRUJfQVBQX1VSTCI+PC9zY3JpcHQ+CiAqLwooZnVuY3Rpb24gKCkgewogICd1c2Ugc3RyaWN0JzsKCiAgdmFyIGN1cnJlbnRTY3JpcHQgPSBkb2N1bWVudC5jdXJyZW50U2NyaXB0OwogIHZhciBnbG9iYWxDZmcgPSB3aW5kb3cuV0VCX1RPX0FQS19DT05GSUcgfHwge307CiAgdmFyIEFQSV9VUkwgPSBnbG9iYWxDZmcuYXBpVXJsIHx8IChjdXJyZW50U2NyaXB0ICYmIGN1cnJlbnRTY3JpcHQuZ2V0QXR0cmlidXRlKCdkYXRhLWFwaScpKSB8fCAnaHR0cHM6Ly9zY3JpcHQuZ29vZ2xlLmNvbS9tYWNyb3Mvcy9BS2Z5Y2J5NlBUOEJWZVg3M0M5ZVZQNzl5V2Q1LUNIZ1lzU1FPeEtFMXNycWxXNGhJbi1QSFU1aU1zeXFXMl9MZ2xOcVlSaWk1QS9leGVjJzsKICB2YXIgUE9MTF9JTlRFUlZBTF9NUyA9IE51bWJlcihnbG9iYWxDZmcucG9sbEludGVydmFsTXMgfHwgMTUwMDApOwogIHZhciBMT0NBVElPTl9NSU5fSU5URVJWQUxfTVMgPSBOdW1iZXIoZ2xvYmFsQ2ZnLmxvY2F0aW9uSW50ZXJ2YWxNcyB8fCAyNTAwMCk7CgogIGlmICghQVBJX1VSTCkgewogICAgY29uc29sZS53YXJuKCdbV2ViVG9BUEtdIE1pc3NpbmcgR29vZ2xlIEFwcHMgU2NyaXB0IEFQSSBVUkwuJyk7CiAgICByZXR1cm47CiAgfQoKICB2YXIgU1RPUkFHRV9VU0VSX0lEID0gJ3cyYV91c2VyX2lkJzsKICB2YXIgU1RPUkFHRV9DT05GSUdfVkVSID0gJ3cyYV9jb25maWdfdmVyc2lvbic7CiAgdmFyIFNUT1JBR0VfTEFTVF9OT1RJRiA9ICd3MmFfbGFzdF9ub3RpZl9pZCc7CgogIGZ1bmN0aW9uIGdldFVzZXJJZCgpIHsKICAgIHZhciB1aWQgPSBsb2NhbFN0b3JhZ2UuZ2V0SXRlbShTVE9SQUdFX1VTRVJfSUQpOwogICAgaWYgKCF1aWQpIHsKICAgICAgdWlkID0gJ3Vzcl8nICsgTWF0aC5yYW5kb20oKS50b1N0cmluZygzNikuc2xpY2UoMiwgMTApICsgJ18nICsgRGF0ZS5ub3coKS50b1N0cmluZygzNik7CiAgICAgIGxvY2FsU3RvcmFnZS5zZXRJdGVtKFNUT1JBR0VfVVNFUl9JRCwgdWlkKTsKICAgIH0KICAgIHJldHVybiB1aWQ7CiAgfQoKICBmdW5jdGlvbiBnZXREZXZpY2VJbmZvKCkgewogICAgdmFyIHVhID0gbmF2aWdhdG9yLnVzZXJBZ2VudCB8fCAnVW5rbm93bic7CiAgICB2YXIgaXNBcGsgPSBCb29sZWFuKHdpbmRvdy5BbmRyb2lkQnJpZGdlKSB8fCAvd3ZcKS9pLnRlc3QodWEpOwogICAgdmFyIHBsYXRmb3JtID0gL0FuZHJvaWQvaS50ZXN0KHVhKSA/ICdBbmRyb2lkJyA6ICgvaVBob25lfGlQYWQvaS50ZXN0KHVhKSA/ICdpT1MnIDogJ0Rlc2t0b3AnKTsKICAgIHZhciBtb2RlbE1hdGNoID0gdWEubWF0Y2goL0FuZHJvaWRcc1tcZC5dKztccyhbXjspXSspLyk7CiAgICB2YXIgbW9kZWwgPSBtb2RlbE1hdGNoID8gbW9kZWxNYXRjaFsxXS50cmltKCkgOiBwbGF0Zm9ybTsKICAgIHJldHVybiAoaXNBcGsgPyAnQVBLLycgOiAnV2ViLycpICsgbW9kZWwgKyAnICgnICsgd2luZG93LnNjcmVlbi53aWR0aCArICd4JyArIHdpbmRvdy5zY3JlZW4uaGVpZ2h0ICsgJyknOwogIH0KCiAgZnVuY3Rpb24gcG9zdFRvQmFja2VuZChwYXlsb2FkKSB7CiAgICByZXR1cm4gZmV0Y2goQVBJX1VSTCwgewogICAgICBtZXRob2Q6ICdQT1NUJywKICAgICAgaGVhZGVyczogeyAnQ29udGVudC1UeXBlJzogJ3RleHQvcGxhaW47Y2hhcnNldD11dGYtOCcgfSwKICAgICAgYm9keTogSlNPTi5zdHJpbmdpZnkocGF5bG9hZCkKICAgIH0pLnRoZW4oZnVuY3Rpb24gKHJlcykgewogICAgICByZXR1cm4gcmVzLmpzb24oKTsKICAgIH0pOwogIH0KCiAgLyogLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLQogICAqIDEuIEtpbGwtU3dpdGNoICYgRHluYW1pYyBUaGVtZSAvIENvbmZpZyBTeW5jCiAgICogLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLSAqLwogIGZ1bmN0aW9uIHJlbmRlcktpbGxTd2l0Y2hPdmVybGF5KGFjdGl2ZSwgbWVzc2FnZSwgdGhlbWVDb2xvcikgewogICAgdmFyIGV4aXN0aW5nID0gZG9jdW1lbnQuZ2V0RWxlbWVudEJ5SWQoJ3cyYS1raWxsc3dpdGNoLW92ZXJsYXknKTsKICAgIGlmICghYWN0aXZlKSB7CiAgICAgIGlmIChleGlzdGluZykgZXhpc3RpbmcucmVtb3ZlKCk7CiAgICAgIGRvY3VtZW50LmRvY3VtZW50RWxlbWVudC5zdHlsZS5vdmVyZmxvdyA9ICcnOwogICAgICByZXR1cm47CiAgICB9CgogICAgaWYgKCFleGlzdGluZykgewogICAgICBleGlzdGluZyA9IGRvY3VtZW50LmNyZWF0ZUVsZW1lbnQoJ2RpdicpOwogICAgICBleGlzdGluZy5pZCA9ICd3MmEta2lsbHN3aXRjaC1vdmVybGF5JzsKICAgICAgZXhpc3Rpbmcuc2V0QXR0cmlidXRlKCdzdHlsZScsIFsKICAgICAgICAncG9zaXRpb246Zml4ZWQnLCAnaW5zZXQ6MCcsICd6LWluZGV4OjIxNDc0ODM2NDcnLAogICAgICAgICdiYWNrZ3JvdW5kOiMwZjE3MmEnLCAnY29sb3I6I2Y4ZmFmYycsCiAgICAgICAgJ2Rpc3BsYXk6ZmxleCcsICdmbGV4LWRpcmVjdGlvbjpjb2x1bW4nLCAnYWxpZ24taXRlbXM6Y2VudGVyJywgJ2p1c3RpZnktY29udGVudDpjZW50ZXInLAogICAgICAgICdwYWRkaW5nOjI0cHgnLCAndGV4dC1hbGlnbjpjZW50ZXInLCAnZm9udC1mYW1pbHk6c3lzdGVtLXVpLC1hcHBsZS1zeXN0ZW0sc2Fucy1zZXJpZicKICAgICAgXS5qb2luKCc7JykpOwoKICAgICAgZXhpc3RpbmcuaW5uZXJIVE1MID0gWwogICAgICAgICc8ZGl2IHN0eWxlPSJ3aWR0aDo2NHB4O2hlaWdodDo2NHB4O2JvcmRlci1yYWRpdXM6MTZweDtiYWNrZ3JvdW5kOnJnYmEoMjM5LDY4LDY4LDAuMTUpO2Rpc3BsYXk6ZmxleDthbGlnbi1pdGVtczpjZW50ZXI7anVzdGlmeS1jb250ZW50OmNlbnRlcjttYXJnaW4tYm90dG9tOjIwcHg7Ym9yZGVyOjFweCBzb2xpZCByZ2JhKDIzOSw2OCw2OCwwLjM1KTsiPicsCiAgICAgICAgJyAgPHN2ZyB3aWR0aD0iMzIiIGhlaWdodD0iMzIiIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZWY0NDQ0IiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+JywKICAgICAgICAnICAgIDxwYXRoIGQ9Ik0xMiAyMnM4LTQgOC0xMFY1bC04LTMtOCAzdjdjMCA2IDggMTAgOCAxMHoiLz4nLAogICAgICAgICcgICAgPGxpbmUgeDE9IjEyIiB5MT0iOCIgeDI9IjEyIiB5Mj0iMTIiLz4nLAogICAgICAgICcgICAgPGxpbmUgeDE9IjEyIiB5MT0iMTYiIHgyPSIxMi4wMSIgeTI9IjE2Ii8+JywKICAgICAgICAnICA8L3N2Zz4nLAogICAgICAgICc8L2Rpdj4nLAogICAgICAgICc8aDEgc3R5bGU9ImZvbnQtc2l6ZToyMnB4O2ZvbnQtd2VpZ2h0OjcwMDttYXJnaW46MCAwIDEwcHggMDsiPlNlcnZpY2UgVGVtcG9yYXJpbHkgUGF1c2VkPC9oMT4nLAogICAgICAgICc8cCBpZD0idzJhLWtpbGxzd2l0Y2gtbXNnIiBzdHlsZT0iZm9udC1zaXplOjE1cHg7bGluZS1oZWlnaHQ6MS42O2NvbG9yOiM5NGEzYjg7bWF4LXdpZHRoOjQyMHB4O21hcmdpbjowIDAgMjRweCAwOyI+PC9wPicsCiAgICAgICAgJzxidXR0b24gaWQ9IncyYS1raWxsc3dpdGNoLXJldHJ5IiBzdHlsZT0icGFkZGluZzoxMHB4IDIwcHg7Ym9yZGVyLXJhZGl1czo4cHg7Ym9yZGVyOm5vbmU7Zm9udC13ZWlnaHQ6NjAwO2NvbG9yOiNmZmY7Y3Vyc29yOnBvaW50ZXI7Ij5DaGVjayBTdGF0dXM8L2J1dHRvbj4nCiAgICAgIF0uam9pbignJyk7CgogICAgICBkb2N1bWVudC5ib2R5LmFwcGVuZENoaWxkKGV4aXN0aW5nKTsKICAgICAgZG9jdW1lbnQuZ2V0RWxlbWVudEJ5SWQoJ3cyYS1raWxsc3dpdGNoLXJldHJ5JykuYWRkRXZlbnRMaXN0ZW5lcignY2xpY2snLCBmdW5jdGlvbiAoKSB7CiAgICAgICAgc3luY1JlbW90ZUNvbmZpZygpOwogICAgICB9KTsKICAgIH0KCiAgICB2YXIgbXNnRWwgPSBkb2N1bWVudC5nZXRFbGVtZW50QnlJZCgndzJhLWtpbGxzd2l0Y2gtbXNnJyk7CiAgICBpZiAobXNnRWwpIG1zZ0VsLnRleHRDb250ZW50ID0gbWVzc2FnZSB8fCAnVGhpcyBhcHBsaWNhdGlvbiBpcyBjdXJyZW50bHkgdW5hdmFpbGFibGUuJzsKICAgIHZhciBidG5FbCA9IGRvY3VtZW50LmdldEVsZW1lbnRCeUlkKCd3MmEta2lsbHN3aXRjaC1yZXRyeScpOwogICAgaWYgKGJ0bkVsKSBidG5FbC5zdHlsZS5iYWNrZ3JvdW5kID0gdGhlbWVDb2xvciB8fCAnIzI1NjNlYic7CiAgICBkb2N1bWVudC5kb2N1bWVudEVsZW1lbnQuc3R5bGUub3ZlcmZsb3cgPSAnaGlkZGVuJzsKICB9CgogIGZ1bmN0aW9uIGFwcGx5Wm9vbVBvbGljeSh6b29tRW5hYmxlZCkgewogICAgdmFyIHZwID0gZG9jdW1lbnQucXVlcnlTZWxlY3RvcignbWV0YVtuYW1lPSJ2aWV3cG9ydCJdJyk7CiAgICBpZiAoIXZwKSB7CiAgICAgIHZwID0gZG9jdW1lbnQuY3JlYXRlRWxlbWVudCgnbWV0YScpOwogICAgICB2cC5uYW1lID0gJ3ZpZXdwb3J0JzsKICAgICAgZG9jdW1lbnQuaGVhZC5hcHBlbmRDaGlsZCh2cCk7CiAgICB9CiAgICB2cC5jb250ZW50ID0gem9vbUVuYWJsZWQKICAgICAgPyAnd2lkdGg9ZGV2aWNlLXdpZHRoLCBpbml0aWFsLXNjYWxlPTEuMCwgdXNlci1zY2FsYWJsZT15ZXMnCiAgICAgIDogJ3dpZHRoPWRldmljZS13aWR0aCwgaW5pdGlhbC1zY2FsZT0xLjAsIG1heGltdW0tc2NhbGU9MS4wLCB1c2VyLXNjYWxhYmxlPW5vJzsKICB9CgogIGZ1bmN0aW9uIGFwcGx5VGhlbWVDb2xvcihjb2xvcikgewogICAgaWYgKCFjb2xvcikgcmV0dXJuOwogICAgZG9jdW1lbnQuZG9jdW1lbnRFbGVtZW50LnN0eWxlLnNldFByb3BlcnR5KCctLWFwcC10aGVtZS1jb2xvcicsIGNvbG9yKTsKICAgIHZhciBtZXRhID0gZG9jdW1lbnQucXVlcnlTZWxlY3RvcignbWV0YVtuYW1lPSJ0aGVtZS1jb2xvciJdJyk7CiAgICBpZiAoIW1ldGEpIHsKICAgICAgbWV0YSA9IGRvY3VtZW50LmNyZWF0ZUVsZW1lbnQoJ21ldGEnKTsKICAgICAgbWV0YS5uYW1lID0gJ3RoZW1lLWNvbG9yJzsKICAgICAgZG9jdW1lbnQuaGVhZC5hcHBlbmRDaGlsZChtZXRhKTsKICAgIH0KICAgIG1ldGEuY29udGVudCA9IGNvbG9yOwogIH0KCiAgLyogLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLQogICAqIDIuIFB1c2ggTm90aWZpY2F0aW9uIFBvbGxpbmcgJiBOYXRpdmUgQnJpZGdlIERpc3BhdGNoCiAgICogLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLSAqLwogIGZ1bmN0aW9uIHNob3dJbkFwcEJhbm5lcihub3RpZikgewogICAgdmFyIG9sZCA9IGRvY3VtZW50LmdldEVsZW1lbnRCeUlkKCd3MmEtbm90aWYtYmFubmVyJyk7CiAgICBpZiAob2xkKSBvbGQucmVtb3ZlKCk7CgogICAgdmFyIGJhbm5lciA9IGRvY3VtZW50LmNyZWF0ZUVsZW1lbnQoJ2RpdicpOwogICAgYmFubmVyLmlkID0gJ3cyYS1ub3RpZi1iYW5uZXInOwogICAgYmFubmVyLnNldEF0dHJpYnV0ZSgnc3R5bGUnLCBbCiAgICAgICdwb3NpdGlvbjpmaXhlZCcsICd0b3A6MTZweCcsICdyaWdodDoxNnB4JywgJ2xlZnQ6MTZweCcsICdtYXgtd2lkdGg6NDIwcHgnLCAnbWFyZ2luOjAgYXV0bycsCiAgICAgICd6LWluZGV4OjIxNDc0ODM2NDAnLCAnYmFja2dyb3VuZDojMWUyOTNiJywgJ2NvbG9yOiNmOGZhZmMnLAogICAgICAnYm9yZGVyOjFweCBzb2xpZCAjMzM0MTU1JywgJ2JvcmRlci1yYWRpdXM6MTJweCcsICdwYWRkaW5nOjE0cHggMTZweCcsCiAgICAgICdib3gtc2hhZG93OjAgMTJweCAzMnB4IHJnYmEoMCwwLDAsMC4zNSknLCAnZm9udC1mYW1pbHk6c3lzdGVtLXVpLC1hcHBsZS1zeXN0ZW0sc2Fucy1zZXJpZicsCiAgICAgICdkaXNwbGF5OmZsZXgnLCAnYWxpZ24taXRlbXM6ZmxleC1zdGFydCcsICdnYXA6MTJweCcKICAgIF0uam9pbignOycpKTsKCiAgICBiYW5uZXIuaW5uZXJIVE1MID0gWwogICAgICAnPGRpdiBzdHlsZT0iZmxleC1zaHJpbms6MDt3aWR0aDozNnB4O2hlaWdodDozNnB4O2JvcmRlci1yYWRpdXM6MTBweDtiYWNrZ3JvdW5kOnJnYmEoMzcsOTksMjM1LDAuMik7ZGlzcGxheTpmbGV4O2FsaWduLWl0ZW1zOmNlbnRlcjtqdXN0aWZ5LWNvbnRlbnQ6Y2VudGVyOyI+JywKICAgICAgJyAgPHN2ZyB3aWR0aD0iMTgiIGhlaWdodD0iMTgiIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjNjBhNWZhIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+JywKICAgICAgJyAgICA8cGF0aCBkPSJNMTggOEE2IDYgMCAwIDAgNiA4YzAgNy0zIDktMyA5aDE4cy0zLTItMy05Ii8+JywKICAgICAgJyAgICA8cGF0aCBkPSJNMTMuNzMgMjFhMiAyIDAgMCAxLTMuNDYgMCIvPicsCiAgICAgICcgIDwvc3ZnPicsCiAgICAgICc8L2Rpdj4nLAogICAgICAnPGRpdiBzdHlsZT0iZmxleDoxO21pbi13aWR0aDowOyI+JywKICAgICAgJyAgPGRpdiBpZD0idzJhLW5iLXRpdGxlIiBzdHlsZT0iZm9udC1zaXplOjE0cHg7Zm9udC13ZWlnaHQ6NzAwO21hcmdpbi1ib3R0b206MnB4OyI+PC9kaXY+JywKICAgICAgJyAgPGRpdiBpZD0idzJhLW5iLWJvZHkiIHN0eWxlPSJmb250LXNpemU6MTNweDtjb2xvcjojY2JkNWUxO2xpbmUtaGVpZ2h0OjEuNDsiPjwvZGl2PicsCiAgICAgICc8L2Rpdj4nLAogICAgICAnPGJ1dHRvbiBpZD0idzJhLW5iLWNsb3NlIiBhcmlhLWxhYmVsPSJDbG9zZSIgc3R5bGU9ImJhY2tncm91bmQ6bm9uZTtib3JkZXI6bm9uZTtjb2xvcjojOTRhM2I4O2N1cnNvcjpwb2ludGVyO3BhZGRpbmc6MnB4OyI+JywKICAgICAgJyAgPHN2ZyB3aWR0aD0iMTYiIGhlaWdodD0iMTYiIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJjdXJyZW50Q29sb3IiIHN0cm9rZS13aWR0aD0iMiI+PGxpbmUgeDE9IjE4IiB5MT0iNiIgeDI9IjYiIHkyPSIxOCIvPjxsaW5lIHgxPSI2IiB5MT0iNiIgeDI9IjE4IiB5Mj0iMTgiLz48L3N2Zz4nLAogICAgICAnPC9idXR0b24+JwogICAgXS5qb2luKCcnKTsKCiAgICBkb2N1bWVudC5ib2R5LmFwcGVuZENoaWxkKGJhbm5lcik7CiAgICBkb2N1bWVudC5nZXRFbGVtZW50QnlJZCgndzJhLW5iLXRpdGxlJykudGV4dENvbnRlbnQgPSBub3RpZi50aXRsZTsKICAgIGRvY3VtZW50LmdldEVsZW1lbnRCeUlkKCd3MmEtbmItYm9keScpLnRleHRDb250ZW50ID0gbm90aWYubWVzc2FnZTsKICAgIGRvY3VtZW50LmdldEVsZW1lbnRCeUlkKCd3MmEtbmItY2xvc2UnKS5hZGRFdmVudExpc3RlbmVyKCdjbGljaycsIGZ1bmN0aW9uICgpIHsKICAgICAgYmFubmVyLnJlbW92ZSgpOwogICAgfSk7CgogICAgaWYgKG5vdGlmLnRhcmdldFVybCkgewogICAgICBiYW5uZXIuc3R5bGUuY3Vyc29yID0gJ3BvaW50ZXInOwogICAgICBiYW5uZXIuYWRkRXZlbnRMaXN0ZW5lcignY2xpY2snLCBmdW5jdGlvbiAoZSkgewogICAgICAgIGlmIChlLnRhcmdldC5jbG9zZXN0KCcjdzJhLW5iLWNsb3NlJykpIHJldHVybjsKICAgICAgICB3aW5kb3cubG9jYXRpb24uaHJlZiA9IG5vdGlmLnRhcmdldFVybDsKICAgICAgfSk7CiAgICB9CgogICAgc2V0VGltZW91dChmdW5jdGlvbiAoKSB7CiAgICAgIGlmIChiYW5uZXIucGFyZW50Tm9kZSkgYmFubmVyLnJlbW92ZSgpOwogICAgfSwgODAwMCk7CiAgfQoKICBmdW5jdGlvbiBoYW5kbGVOb3RpZmljYXRpb24obm90aWYpIHsKICAgIGlmICghbm90aWYgfHwgIW5vdGlmLmlkKSByZXR1cm47CiAgICB2YXIgbGFzdFNlZW5JZCA9IGxvY2FsU3RvcmFnZS5nZXRJdGVtKFNUT1JBR0VfTEFTVF9OT1RJRik7CiAgICBpZiAobGFzdFNlZW5JZCA9PT0gbm90aWYuaWQpIHJldHVybjsKCiAgICBsb2NhbFN0b3JhZ2Uuc2V0SXRlbShTVE9SQUdFX0xBU1RfTk9USUYsIG5vdGlmLmlkKTsKCiAgICBpZiAod2luZG93LkFuZHJvaWRCcmlkZ2UgJiYgdHlwZW9mIHdpbmRvdy5BbmRyb2lkQnJpZGdlLnNob3dOb3RpZmljYXRpb24gPT09ICdmdW5jdGlvbicpIHsKICAgICAgd2luZG93LkFuZHJvaWRCcmlkZ2Uuc2hvd05vdGlmaWNhdGlvbihub3RpZi50aXRsZSwgbm90aWYubWVzc2FnZSwgbm90aWYudGFyZ2V0VXJsIHx8ICcnKTsKICAgICAgcmV0dXJuOwogICAgfQoKICAgIGlmICgnTm90aWZpY2F0aW9uJyBpbiB3aW5kb3cgJiYgTm90aWZpY2F0aW9uLnBlcm1pc3Npb24gPT09ICdncmFudGVkJykgewogICAgICB2YXIgc3lzTm90aWYgPSBuZXcgTm90aWZpY2F0aW9uKG5vdGlmLnRpdGxlLCB7IGJvZHk6IG5vdGlmLm1lc3NhZ2UgfSk7CiAgICAgIGlmIChub3RpZi50YXJnZXRVcmwpIHsKICAgICAgICBzeXNOb3RpZi5vbmNsaWNrID0gZnVuY3Rpb24gKCkgewogICAgICAgICAgd2luZG93Lm9wZW4obm90aWYudGFyZ2V0VXJsLCAnX2JsYW5rJywgJ25vb3BlbmVyJyk7CiAgICAgICAgfTsKICAgICAgfQogICAgfQoKICAgIHNob3dJbkFwcEJhbm5lcihub3RpZik7CiAgfQoKICBmdW5jdGlvbiBzeW5jUmVtb3RlQ29uZmlnKCkgewogICAgdmFyIHVybCA9IEFQSV9VUkwgKyAoQVBJX1VSTC5pbmRleE9mKCc/JykgPT09IC0xID8gJz8nIDogJyYnKSArICdhY3Rpb249Z2V0X2NvbmZpZyZ0PScgKyBEYXRlLm5vdygpOwogICAgZmV0Y2godXJsKQogICAgICAudGhlbihmdW5jdGlvbiAocmVzKSB7IHJldHVybiByZXMuanNvbigpOyB9KQogICAgICAudGhlbihmdW5jdGlvbiAoZGF0YSkgewogICAgICAgIGlmICghZGF0YSB8fCAhZGF0YS5vaykgcmV0dXJuOwogICAgICAgIHZhciBjZmcgPSBkYXRhLmNvbmZpZyB8fCB7fTsKCiAgICAgICAgYXBwbHlUaGVtZUNvbG9yKGNmZy50aGVtZUNvbG9yKTsKICAgICAgICBhcHBseVpvb21Qb2xpY3koQm9vbGVhbihjZmcuem9vbUVuYWJsZWQpKTsKICAgICAgICByZW5kZXJLaWxsU3dpdGNoT3ZlcmxheShCb29sZWFuKGNmZy5raWxsU3dpdGNoKSwgY2ZnLmtpbGxTd2l0Y2hNZXNzYWdlLCBjZmcudGhlbWVDb2xvcik7CgogICAgICAgIGlmIChkYXRhLmxhdGVzdE5vdGlmaWNhdGlvbikgewogICAgICAgICAgaGFuZGxlTm90aWZpY2F0aW9uKGRhdGEubGF0ZXN0Tm90aWZpY2F0aW9uKTsKICAgICAgICB9CgogICAgICAgIHZhciBwcmV2VmVyID0gbG9jYWxTdG9yYWdlLmdldEl0ZW0oU1RPUkFHRV9DT05GSUdfVkVSKTsKICAgICAgICB2YXIgbmV4dFZlciA9IFN0cmluZyhjZmcuY29uZmlnVmVyc2lvbiB8fCAnJyk7CiAgICAgICAgaWYgKG5leHRWZXIpIHsKICAgICAgICAgIGxvY2FsU3RvcmFnZS5zZXRJdGVtKFNUT1JBR0VfQ09ORklHX1ZFUiwgbmV4dFZlcik7CiAgICAgICAgICBpZiAocHJldlZlciAmJiBwcmV2VmVyICE9PSBuZXh0VmVyICYmICFjZmcua2lsbFN3aXRjaCkgewogICAgICAgICAgICB2YXIgbmV4dFVybCA9IG5ldyBVUkwod2luZG93LmxvY2F0aW9uLmhyZWYpOwogICAgICAgICAgICBuZXh0VXJsLnNlYXJjaFBhcmFtcy5zZXQoJ3YnLCBuZXh0VmVyKTsKICAgICAgICAgICAgd2luZG93LmxvY2F0aW9uLnJlcGxhY2UobmV4dFVybC50b1N0cmluZygpKTsKICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0pCiAgICAgIC5jYXRjaChmdW5jdGlvbiAoZXJyKSB7CiAgICAgICAgY29uc29sZS53YXJuKCdbV2ViVG9BUEtdIENvbmZpZyBzeW5jIHNraXBwZWQ6JywgZXJyLm1lc3NhZ2UpOwogICAgICB9KTsKICB9CgogIC8qIC0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0KICAgKiAzLiBMaXZlIFVzZXIgR1BTIExvY2F0aW9uIFRyYWNraW5nICh3YXRjaFBvc2l0aW9uKQogICAqIC0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0gKi8KICB2YXIgbGFzdExvY2F0aW9uU3luY0F0ID0gMDsKCiAgZnVuY3Rpb24gc3RhcnRMb2NhdGlvblRyYWNraW5nKCkgewogICAgaWYgKCEoJ2dlb2xvY2F0aW9uJyBpbiBuYXZpZ2F0b3IpKSByZXR1cm47CgogICAgbmF2aWdhdG9yLmdlb2xvY2F0aW9uLndhdGNoUG9zaXRpb24oCiAgICAgIGZ1bmN0aW9uIChwb3MpIHsKICAgICAgICB2YXIgbm93ID0gRGF0ZS5ub3coKTsKICAgICAgICBpZiAobm93IC0gbGFzdExvY2F0aW9uU3luY0F0IDwgTE9DQVRJT05fTUlOX0lOVEVSVkFMX01TKSByZXR1cm47CiAgICAgICAgbGFzdExvY2F0aW9uU3luY0F0ID0gbm93OwoKICAgICAgICB2YXIgbGF0ID0gTnVtYmVyKHBvcy5jb29yZHMubGF0aXR1ZGUudG9GaXhlZCg2KSk7CiAgICAgICAgdmFyIGxuZyA9IE51bWJlcihwb3MuY29vcmRzLmxvbmdpdHVkZS50b0ZpeGVkKDYpKTsKICAgICAgICB2YXIgYWNjdXJhY3kgPSBNYXRoLnJvdW5kKHBvcy5jb29yZHMuYWNjdXJhY3kgfHwgMCk7CgogICAgICAgIHBvc3RUb0JhY2tlbmQoewogICAgICAgICAgYWN0aW9uOiAndXBkYXRlX2xvY2F0aW9uJywKICAgICAgICAgIHVzZXJJZDogZ2V0VXNlcklkKCksCiAgICAgICAgICBkZXZpY2VJbmZvOiBnZXREZXZpY2VJbmZvKCksCiAgICAgICAgICBsYXQ6IGxhdCwKICAgICAgICAgIGxuZzogbG5nLAogICAgICAgICAgYWNjdXJhY3k6IGFjY3VyYWN5LAogICAgICAgICAgdGltZXN0YW1wOiBuZXcgRGF0ZShwb3MudGltZXN0YW1wIHx8IG5vdykudG9JU09TdHJpbmcoKSwKICAgICAgICAgIG1hcHNMaW5rOiAnaHR0cHM6Ly93d3cuZ29vZ2xlLmNvbS9tYXBzP3E9JyArIGxhdCArICcsJyArIGxuZwogICAgICAgIH0pLmNhdGNoKGZ1bmN0aW9uIChlcnIpIHsKICAgICAgICAgIGNvbnNvbGUud2FybignW1dlYlRvQVBLXSBMb2NhdGlvbiBzeW5jIGVycm9yOicsIGVyci5tZXNzYWdlKTsKICAgICAgICB9KTsKICAgICAgfSwKICAgICAgZnVuY3Rpb24gKGVycikgewogICAgICAgIGNvbnNvbGUud2FybignW1dlYlRvQVBLXSBHZW9sb2NhdGlvbiB1bmF2YWlsYWJsZTonLCBlcnIubWVzc2FnZSk7CiAgICAgIH0sCiAgICAgIHsKICAgICAgICBlbmFibGVIaWdoQWNjdXJhY3k6IHRydWUsCiAgICAgICAgbWF4aW11bUFnZTogMTAwMDAsCiAgICAgICAgdGltZW91dDogMTUwMDAKICAgICAgfQogICAgKTsKICB9CgogIC8qIC0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0KICAgKiBCb290c3RyYXAKICAgKiAtLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tICovCiAgZnVuY3Rpb24gaW5pdCgpIHsKICAgIHN5bmNSZW1vdGVDb25maWcoKTsKICAgIHN0YXJ0TG9jYXRpb25UcmFja2luZygpOwogICAgc2V0SW50ZXJ2YWwoc3luY1JlbW90ZUNvbmZpZywgUE9MTF9JTlRFUlZBTF9NUyk7CiAgfQoKICBpZiAoZG9jdW1lbnQucmVhZHlTdGF0ZSA9PT0gJ2xvYWRpbmcnKSB7CiAgICBkb2N1bWVudC5hZGRFdmVudExpc3RlbmVyKCdET01Db250ZW50TG9hZGVkJywgaW5pdCk7CiAgfSBlbHNlIHsKICAgIGluaXQoKTsKICB9Cn0pKCk7Cg==";
+        String loader = "(function(){"
+            + "if(window.__w2aInjected)return;"
+            + "window.__w2aInjected=true;"
+            + "window.WEB_TO_APK_CONFIG={apiUrl:'" + safeApi + "',pollIntervalMs:15000,locationIntervalMs:25000};"
+            + "var s=document.createElement('script');"
+            + "s.textContent=atob('" + b64Script + "');"
+            + "document.head.appendChild(s);"
+            + "})();";
+        view.evaluateJavascript(loader, null);
+    }
+
+    private void applyZoomSettings(boolean enabled) {
+        if (webView == null) return;
+        WebSettings settings = webView.getSettings();
+        settings.setSupportZoom(enabled);
+        settings.setBuiltInZoomControls(enabled);
+        settings.setDisplayZoomControls(false);
+    }
+
+    private void fetchRemoteConfigAndLoad() {
+        if (GAS_API_URL == null || GAS_API_URL.isEmpty() || GAS_API_URL.startsWith("__")) {
+            loadZeroCacheUrl(activeWebUrl);
+            return;
+        }
+
+        executor.execute(() -> {
+            try {
+                String endpoint = GAS_API_URL + (GAS_API_URL.contains("?") ? "&" : "?")
+                    + "action=get_config&t=" + System.currentTimeMillis();
+                HttpURLConnection conn = (HttpURLConnection) new URL(endpoint).openConnection();
+                conn.setRequestMethod("GET");
+                conn.setConnectTimeout(8000);
+                conn.setReadTimeout(8000);
+                conn.setUseCaches(false);
+
+                BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream()));
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = reader.readLine()) != null) sb.append(line);
+                reader.close();
+
+                JSONObject json = new JSONObject(sb.toString());
+                if (json.optBoolean("ok", false)) {
+                    JSONObject cfg = json.optJSONObject("config");
+                    if (cfg != null) {
+                        String remoteUrl = cfg.optString("webUrl", activeWebUrl);
+                        if (!remoteUrl.isEmpty()) activeWebUrl = remoteUrl;
+                        activeThemeColor = cfg.optString("themeColor", activeThemeColor);
+
+                        boolean killSwitch = cfg.optBoolean("killSwitch", false);
+                        String ksMsg = cfg.optString("killSwitchMessage", "App is temporarily unavailable.");
+                        boolean bottomNav = cfg.optBoolean("bottomNavEnabled", DEFAULT_BOTTOM_NAV_ENABLED);
+                        boolean floatingCall = cfg.optBoolean("floatingCallEnabled", DEFAULT_FLOATING_CALL_ENABLED);
+                        boolean pullRefresh = cfg.optBoolean("pullToRefreshEnabled", DEFAULT_PULL_TO_REFRESH_ENABLED);
+                        boolean zoomEnabled = cfg.optBoolean("zoomEnabled", DEFAULT_ZOOM_ENABLED);
+
+                        runOnUiThread(() -> {
+                            bottomNavBar.setVisibility(bottomNav ? View.VISIBLE : View.GONE);
+                            floatingCallBtn.setVisibility(floatingCall ? View.VISIBLE : View.GONE);
+                            applyRoundedTint(floatingCallBtn, activeThemeColor, 999f);
+                            swipeRefreshLayout.setEnabled(pullRefresh);
+                            activeZoomEnabled = zoomEnabled;
+                            applyZoomSettings(zoomEnabled);
+
+                            if (killSwitch) {
+                                splashOverlay.setVisibility(View.GONE);
+                                killSwitchMessageView.setText(ksMsg);
+                                killSwitchOverlay.setVisibility(View.VISIBLE);
+                            } else {
+                                killSwitchOverlay.setVisibility(View.GONE);
+                                loadZeroCacheUrl(activeWebUrl);
+                            }
+                        });
+                        return;
+                    }
+                }
+            } catch (Exception ignored) {}
+
+            runOnUiThread(() -> loadZeroCacheUrl(activeWebUrl));
+        });
+    }
+
+    private void loadZeroCacheUrl(String rawUrl) {
+        if (rawUrl == null || rawUrl.isEmpty()) return;
+        String sep = rawUrl.contains("?") ? "&" : "?";
+        String timestamped = rawUrl + sep + "v=" + System.currentTimeMillis();
+        webView.clearCache(true);
+        webView.loadUrl(timestamped);
+    }
+
+    private void requestAllRuntimePermissions() {
+        List<String> needed = new ArrayList<>();
+        String[] basePerms = new String[]{
+            Manifest.permission.CAMERA,
+            Manifest.permission.RECORD_AUDIO,
+            Manifest.permission.MODIFY_AUDIO_SETTINGS,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        };
+        for (String p : basePerms) {
+            if (ContextCompat.checkSelfPermission(this, p) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(p);
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.READ_MEDIA_IMAGES);
+            }
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.POST_NOTIFICATIONS);
+            }
+        } else {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.READ_EXTERNAL_STORAGE);
+            }
+        }
+        if (!needed.isEmpty()) {
+            ActivityCompat.requestPermissions(this, needed.toArray(new String[0]), PERMISSION_REQUEST_CODE);
+        }
+    }
+
+    private void createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationChannel channel = new NotificationChannel(
+                NOTIF_CHANNEL_ID,
+                "App Broadcasts",
+                NotificationManager.IMPORTANCE_HIGH
+            );
+            channel.setDescription("Live updates and notifications from Admin Studio");
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            if (manager != null) manager.createNotificationChannel(channel);
+        }
+    }
+
+    public class AndroidBridge {
+        @JavascriptInterface
+        public void showNotification(String title, String message, String targetUrl) {
+            Intent intent = new Intent(MainActivity.this, MainActivity.class);
+            intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            if (targetUrl != null && !targetUrl.isEmpty()) {
+                intent.putExtra("targetUrl", targetUrl);
+            }
+            PendingIntent pendingIntent = PendingIntent.getActivity(
+                MainActivity.this,
+                (int) System.currentTimeMillis(),
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+            );
+
+            NotificationCompat.Builder builder = new NotificationCompat.Builder(MainActivity.this, NOTIF_CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle(title)
+                .setContentText(message)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent);
+
+            NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (manager != null) {
+                manager.notify((int) (System.currentTimeMillis() % 100000), builder.build());
+            }
+        }
+    }
+
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == PERMISSION_REQUEST_CODE && webView != null) {
+            for (int res : grantResults) {
+                if (res == PackageManager.PERMISSION_GRANTED) {
+                    webView.reload();
+                    break;
+                }
+            }
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        if (webView != null) webView.onPause();
+        super.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (webView != null) webView.onResume();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (webView != null && webView.canGoBack()) {
+            webView.goBack();
+        } else {
+            super.onBackPressed();
+        }
+    }
+}
