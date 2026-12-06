@@ -62,8 +62,13 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Configure Pre-installed Android SDK & Licenses
+        run: |
+          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          mkdir -p "$SDK_DIR/licenses"
+          printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee" > "$SDK_DIR/licenses/android-sdk-license"
+          printf "\n84831b9409646a918e30573bab4c9c91346d8abd" > "$SDK_DIR/licenses/android-sdk-preview-license"
+          echo "sdk.dir=$SDK_DIR" > local.properties
 
       - name: Set up Gradle (Wrapper Fallback)
         uses: gradle/actions/setup-gradle@v4
@@ -256,4 +261,3 @@ jobs:
           name: android-release-apk
           path: dist/*.apk
           if-no-files-found: error
-          
