@@ -1,0 +1,259 @@
+name: Cloud Android APK Builder
+
+on:
+  workflow_dispatch:
+    inputs:
+      app_name:
+        description: 'Application Display Name'
+        required: true
+        default: 'WebToAPK App'
+      package_name:
+        description: 'Android Package Name (e.g. com.studio.myapp)'
+        required: true
+        default: 'com.studio.webtoapk'
+      web_url:
+        description: 'Hosted Website URL (Netlify / HTTPS)'
+        required: true
+        default: 'https://example.com'
+      gas_api_url:
+        description: 'Google Apps Script Web App URL'
+        required: false
+        default: 'https://script.google.com/macros/s/AKfycby6PT8BVeX73C9eVP79yWd5-CHgYsSQOxKE1srqlW4hIn-PHU5iMsyqW2_LglNqYRii5A/exec'
+      theme_color:
+        description: 'Primary Theme Hex Color'
+        required: false
+        default: '#2563EB'
+      icon_url:
+        description: 'Direct HTTPS URL to PNG App Icon (optional)'
+        required: false
+        default: ''
+      splash_enabled:
+        description: 'Enable Splash Screen (true/false)'
+        required: false
+        default: 'true'
+      bottom_nav_enabled:
+        description: 'Enable Native Bottom Nav (true/false)'
+        required: false
+        default: 'true'
+      floating_call_enabled:
+        description: 'Enable Floating Call Button (true/false)'
+        required: false
+        default: 'false'
+      pull_to_refresh_enabled:
+        description: 'Enable Pull-to-Refresh (true/false)'
+        required: false
+        default: 'true'
+      zoom_enabled:
+        description: 'Allow Pinch-to-Zoom (true/false)'
+        required: false
+        default: 'false'
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle (Wrapper Fallback)
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.5'
+
+      - name: Ensure Android Gradle Project Files Exist
+        run: |
+          if [ ! -f "settings.gradle" ] && [ ! -f "settings.gradle.kts" ]; then
+            cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "WebToAPK"
+          include ':app'
+          EOF
+          fi
+
+          if [ ! -f "build.gradle" ] && [ ! -f "build.gradle.kts" ]; then
+            cat > build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.2.2' apply false
+          }
+          EOF
+          fi
+
+          if [ ! -f "gradle.properties" ]; then
+            cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          android.nonTransitiveRClass=true
+          EOF
+          fi
+
+      - name: Inject Dynamic App Configuration (Safe Escaping)
+        env:
+          APP_NAME: ${{ github.event.inputs.app_name }}
+          PACKAGE_NAME: ${{ github.event.inputs.package_name }}
+          WEB_URL: ${{ github.event.inputs.web_url }}
+          GAS_API_URL: ${{ github.event.inputs.gas_api_url }}
+          THEME_COLOR: ${{ github.event.inputs.theme_color }}
+          SPLASH_ENABLED: ${{ github.event.inputs.splash_enabled }}
+          BOTTOM_NAV_ENABLED: ${{ github.event.inputs.bottom_nav_enabled }}
+          FLOATING_CALL_ENABLED: ${{ github.event.inputs.floating_call_enabled }}
+          PULL_TO_REFRESH_ENABLED: ${{ github.event.inputs.pull_to_refresh_enabled }}
+          ZOOM_ENABLED: ${{ github.event.inputs.zoom_enabled }}
+        run: |
+          python3 - << 'EOF'
+          import os, shutil
+          from xml.sax.saxutils import escape
+
+          pkg = os.environ['PACKAGE_NAME'].strip()
+          pkg_path = pkg.replace('.', '/')
+          java_dir = f"app/src/main/java/{pkg_path}"
+          os.makedirs(java_dir, exist_ok=True)
+
+          root_main = "app/src/main/java/MainActivity.java"
+          target_main = f"{java_dir}/MainActivity.java"
+          if os.path.exists(root_main) and root_main != target_main:
+              shutil.move(root_main, target_main)
+
+          os.makedirs("app/src/main/res/values", exist_ok=True)
+          safe_app_name = escape(os.environ['APP_NAME'], {"'": "\\'"})
+          with open("app/src/main/res/values/strings.xml", "w", encoding="utf-8") as f:
+              f.write(f'<resources>\n    <string name="app_name">{safe_app_name}</string>\n</resources>\n')
+
+          replacements = {
+              "__PACKAGE_NAME__": pkg,
+              "__WEB_URL__": os.environ['WEB_URL'].strip(),
+              "__GAS_API_URL__": os.environ['GAS_API_URL'].strip(),
+              "__THEME_COLOR__": os.environ['THEME_COLOR'].strip(),
+              "__SPLASH_ENABLED__": os.environ['SPLASH_ENABLED'].strip().lower(),
+              "__BOTTOM_NAV_ENABLED__": os.environ['BOTTOM_NAV_ENABLED'].strip().lower(),
+              "__FLOATING_CALL_ENABLED__": os.environ['FLOATING_CALL_ENABLED'].strip().lower(),
+              "__PULL_TO_REFRESH_ENABLED__": os.environ['PULL_TO_REFRESH_ENABLED'].strip().lower(),
+              "__ZOOM_ENABLED__": os.environ['ZOOM_ENABLED'].strip().lower(),
+          }
+
+          for path in ["app/src/main/AndroidManifest.xml", target_main, "app/build.gradle"]:
+              if os.path.exists(path):
+                  with open(path, "r", encoding="utf-8") as f:
+                      content = f.read()
+                  for k, v in replacements.items():
+                      content = content.replace(k, v)
+                  with open(path, "w", encoding="utf-8") as f:
+                      f.write(content)
+          EOF
+
+      - name: Inject Custom or Fallback App Icon
+        env:
+          ICON_URL: ${{ github.event.inputs.icon_url }}
+          THEME_COLOR: ${{ github.event.inputs.theme_color }}
+        run: |
+          python3 - << 'EOF'
+          import os, urllib.request, struct, zlib
+
+          icon_url = os.environ.get('ICON_URL', '').strip()
+          densities = {'mdpi': 48, 'hdpi': 72, 'xhdpi': 96, 'xxhdpi': 144, 'xxxhdpi': 192}
+
+          if icon_url:
+              urllib.request.urlretrieve(icon_url, '/tmp/custom_icon.png')
+              try:
+                  from PIL import Image
+                  img = Image.open('/tmp/custom_icon.png').convert('RGBA')
+                  for d, sz in densities.items():
+                      out_dir = f"app/src/main/res/mipmap-{d}"
+                      os.makedirs(out_dir, exist_ok=True)
+                      img.resize((sz, sz), Image.LANCZOS).save(f"{out_dir}/ic_launcher.png")
+              except ImportError:
+                  os.system("sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick")
+                  for d, sz in densities.items():
+                      out_dir = f"app/src/main/res/mipmap-{d}"
+                      os.makedirs(out_dir, exist_ok=True)
+                      os.system(f"convert /tmp/custom_icon.png -resize {sz}x{sz} {out_dir}/ic_launcher.png")
+          else:
+              def make_solid_png(w, h, hex_color):
+                  hex_color = hex_color.lstrip('#')
+                  r, g, b = int(hex_color[0:2], 16), int(hex_color[2:4], 16), int(hex_color[4:6], 16)
+                  raw = b''.join(b'\x00' + bytes([r, g, b, 255]) * w for _ in range(h))
+                  def chunk(tag, data):
+                      return struct.pack('>I', len(data)) + tag + data + struct.pack('>I', zlib.crc32(tag + data) & 0xffffffff)
+                  return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 6, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b'')
+
+              for d, sz in densities.items():
+                  out_dir = f"app/src/main/res/mipmap-{d}"
+                  target = f"{out_dir}/ic_launcher.png"
+                  if not os.path.exists(target):
+                      os.makedirs(out_dir, exist_ok=True)
+                      with open(target, 'wb') as f:
+                          f.write(make_solid_png(sz, sz, os.environ.get('THEME_COLOR', '#2563EB')))
+          EOF
+
+      - name: Prepare Release Keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > app/release.keystore
+          else
+            keytool -genkeypair -v \
+              -keystore app/release.keystore \
+              -alias "${KEY_ALIAS:-webtoapk}" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "${KEYSTORE_PASS:-webtoapk123}" \
+              -keypass "${KEYSTORE_PASS:-webtoapk123}" \
+              -dname "CN=WebToAPK Studio, O=Studio, C=IN"
+          fi
+
+      - name: Compile & Sign Release APK
+        env:
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          GRADLE_CMD="gradle"
+          if [ -f "./gradlew" ]; then
+            chmod +x gradlew
+            GRADLE_CMD="./gradlew"
+          fi
+          $GRADLE_CMD assembleRelease \
+            -Pandroid.injected.signing.store.file="$(pwd)/app/release.keystore" \
+            -Pandroid.injected.signing.store.password="${KEYSTORE_PASS:-webtoapk123}" \
+            -Pandroid.injected.signing.key.alias="${KEY_ALIAS:-webtoapk}" \
+            -Pandroid.injected.signing.key.password="${KEYSTORE_PASS:-webtoapk123}"
+
+      - name: Prepare Clean Watermark-Free Artifact
+        env:
+          APP_NAME: ${{ github.event.inputs.app_name }}
+        run: |
+          mkdir -p dist
+          SLUG=$(echo "$APP_NAME" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-' | sed 's/^-//;s/-$//')
+          APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          cp "$APK_PATH" "dist/${SLUG:-app}-release.apk"
+
+      - name: Upload Compiled APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-release-apk
+          path: dist/*.apk
+          if-no-files-found: error
+          
