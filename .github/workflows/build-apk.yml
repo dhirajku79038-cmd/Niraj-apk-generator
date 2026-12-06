@@ -114,6 +114,57 @@ jobs:
           EOF
           fi
 
+          mkdir -p app/src/main/java
+          if [ ! -f "app/src/main/AndroidManifest.xml" ] && [ -f "AndroidManifest.xml" ]; then
+            mv "AndroidManifest.xml" "app/src/main/AndroidManifest.xml"
+          fi
+          if [ ! -f "app/src/main/java/MainActivity.java" ] && [ -f "MainActivity.java" ]; then
+            mv "MainActivity.java" "app/src/main/java/MainActivity.java"
+          fi
+          if [ ! -f "app/build.gradle" ] && [ ! -f "app/build.gradle.kts" ]; then
+            if [ -f "app/build.gradle.txt" ]; then
+              mv "app/build.gradle.txt" "app/build.gradle"
+            elif [ -f "app-build.gradle" ]; then
+              mv "app-build.gradle" "app/build.gradle"
+            else
+              cat > app/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application'
+          }
+          android {
+              namespace '__PACKAGE_NAME__'
+              compileSdk 34
+              defaultConfig {
+                  applicationId "__PACKAGE_NAME__"
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 1
+                  versionName "1.0"
+              }
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                      proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+                  }
+              }
+              lint {
+                  abortOnError false
+                  checkReleaseBuilds false
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          dependencies {
+              implementation 'androidx.appcompat:appcompat:1.7.0'
+              implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
+              implementation 'androidx.core:core:1.13.1'
+          }
+          EOF
+            fi
+          fi
+
       - name: Inject Dynamic App Configuration (Safe Escaping)
         env:
           APP_NAME: ${{ github.event.inputs.app_name }}
