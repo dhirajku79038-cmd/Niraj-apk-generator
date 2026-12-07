@@ -83,7 +83,6 @@ jobs:
           os.makedirs("app/src/main/java", exist_ok=True)
           os.makedirs("app/src/main/res/values", exist_ok=True)
 
-          # Detect if app build.gradle was accidentally placed at root
           if os.path.exists("build.gradle"):
               with open("build.gradle", "r", encoding="utf-8") as f:
                   root_g = f.read()
@@ -127,6 +126,7 @@ jobs:
               }
           }
           dependencies {
+              implementation platform('org.jetbrains.kotlin:kotlin-bom:1.8.22')
               implementation 'androidx.appcompat:appcompat:1.7.0'
               implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
               implementation 'androidx.core:core:1.13.1'
@@ -192,10 +192,15 @@ jobs:
           ZOOM_ENABLED: ${{ github.event.inputs.zoom_enabled }}
         run: |
           python3 - << 'EOF'
-          import os, shutil
+          import os, re, shutil
           from xml.sax.saxutils import escape
 
-          pkg = os.environ['PACKAGE_NAME'].strip()
+          raw_pkg = os.environ['PACKAGE_NAME'].strip().lower().replace('-', '_')
+          parts = [re.sub(r'[^a-z0-9_]', '', p) for p in raw_pkg.split('.') if p]
+          parts = [('a' + p if (not p or not p[0].isalpha()) else p) for p in parts]
+          if len(parts) < 2:
+              parts = ['com', 'studio', 'webtoapk']
+          pkg = '.'.join(parts)
           pkg_path = pkg.replace('.', '/')
           java_dir = f"app/src/main/java/{pkg_path}"
           os.makedirs(java_dir, exist_ok=True)
@@ -222,6 +227,14 @@ jobs:
               "__ZOOM_ENABLED__": os.environ['ZOOM_ENABLED'].strip().lower(),
           }
 
+          if os.path.exists("app/build.gradle"):
+              with open("app/build.gradle", "r", encoding="utf-8") as f:
+                  g_txt = f.read()
+              if "kotlin-bom" not in g_txt and "dependencies {" in g_txt:
+                  g_txt = g_txt.replace("dependencies {", "dependencies {\n    implementation platform('org.jetbrains.kotlin:kotlin-bom:1.8.22')", 1)
+                  with open("app/build.gradle", "w", encoding="utf-8") as f:
+                      f.write(g_txt)
+
           for path in ["app/src/main/AndroidManifest.xml", target_main, "app/build.gradle"]:
               if os.path.exists(path):
                   with open(path, "r", encoding="utf-8") as f:
@@ -235,16 +248,35 @@ jobs:
       - name: Inject Custom or Fallback App Icon
         env:
           ICON_URL: ${{ github.event.inputs.icon_url }}
+          GAS_API_URL: ${{ github.event.inputs.gas_api_url }}
           THEME_COLOR: ${{ github.event.inputs.theme_color }}
         run: |
           python3 - << 'EOF'
-          import os, urllib.request, struct, zlib
+          import base64, json, os, urllib.request, struct, zlib
 
           icon_url = os.environ.get('ICON_URL', '').strip()
+          gas_url = os.environ.get('GAS_API_URL', '').strip()
           densities = {'mdpi': 48, 'hdpi': 72, 'xhdpi': 96, 'xxhdpi': 144, 'xxxhdpi': 192}
+          has_icon = False
 
           if icon_url:
               urllib.request.urlretrieve(icon_url, '/tmp/custom_icon.png')
+              has_icon = True
+          elif gas_url:
+              try:
+                  sep = '&' if '?' in gas_url else '?'
+                  req = urllib.request.urlopen(f"{gas_url}{sep}action=get_config", timeout=10)
+                  cfg_data = json.loads(req.read().decode('utf-8'))
+                  b64_icon = (cfg_data.get('config') or {}).get('appIcon', '')
+                  if b64_icon and 'base64,' in b64_icon:
+                      raw_b64 = b64_icon.split('base64,', 1)[1]
+                      with open('/tmp/custom_icon.png', 'wb') as f:
+                          f.write(base64.b64decode(raw_b64))
+                      has_icon = True
+              except Exception as e:
+                  print("Icon fetch from GAS skipped:", e)
+
+          if has_icon:
               try:
                   from PIL import Image
                   img = Image.open('/tmp/custom_icon.png').convert('RGBA')
