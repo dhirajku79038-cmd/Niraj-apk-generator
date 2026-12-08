@@ -637,6 +637,37 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private void initFirebaseMessagingToken() {
+        try {
+            com.google.firebase.messaging.FirebaseMessaging.getInstance().getToken()
+                .addOnSuccessListener(token -> {
+                    if (token != null && !token.isEmpty()) {
+                        getSharedPreferences("w2a_prefs", Context.MODE_PRIVATE)
+                            .edit().putString("fcm_token", token).apply();
+                        if (GAS_API_URL != null && !GAS_API_URL.isEmpty() && !GAS_API_URL.startsWith("__")) {
+                            executor.execute(() -> {
+                                try {
+                                    HttpURLConnection conn = (HttpURLConnection) new URL(GAS_API_URL).openConnection();
+                                    conn.setRequestMethod("POST");
+                                    conn.setDoOutput(true);
+                                    conn.setRequestProperty("Content-Type", "text/plain;charset=utf-8");
+                                    JSONObject p = new JSONObject();
+                                    p.put("action", "register_fcm_token");
+                                    p.put("token", token);
+                                    p.put("deviceInfo", Build.MANUFACTURER + " " + Build.MODEL);
+                                    try (OutputStream os = conn.getOutputStream()) {
+                                        os.write(p.toString().getBytes(StandardCharsets.UTF_8));
+                                    }
+                                    conn.getResponseCode();
+                                    conn.disconnect();
+                                } catch (Exception ignored) {}
+                            });
+                        }
+                    }
+                });
+        } catch (Throwable ignored) {}
+    }
+
     private void createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(
