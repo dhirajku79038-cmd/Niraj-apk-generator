@@ -80,9 +80,55 @@
       background-size: 18px 18px;
     }
     iframe[src*="netlify"], [class*="netlify"], [id*="netlify"] { display: none !important; visibility: hidden !important; pointer-events: none !important; }
+
+    .hidden { display: none !important; }
+    .fixed { position: fixed; }
+    .inset-0 { top: 0; right: 0; bottom: 0; left: 0; }
+    .flex { display: flex; }
+    .flex-col { flex-direction: column; }
+    .items-center { align-items: center; }
+    .justify-center { justify-content: center; }
+    .text-center { text-align: center; }
+    .bg-darkbg { background-color: #0B0F19; }
+    .bg-secondary { background-color: #111827; }
+    .bg-primary { background-color: #7C5CFC; }
+    .text-white { color: #ffffff; }
+    .rounded-3xl { border-radius: 1.5rem; }
+    .rounded-xl { border-radius: 0.75rem; }
+    .p-6 { padding: 1.5rem; }
+    .w-16 { width: 4rem; }
+    .h-16 { height: 4rem; }
+    .mx-auto { margin-left: auto; margin-right: auto; }
+    #offline-overlay {
+      position: fixed; inset: 0; z-index: 9999999;
+      background: rgba(11, 15, 25, 0.96); color: #f8fafc;
+      display: flex; align-items: center; justify-content: center; padding: 20px;
+    }
+    .offline-card {
+      width: 100%; max-width: 340px; background: #111827;
+      border: 1px solid #334155; border-radius: 24px; padding: 24px; text-align: center;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.6);
+    }
+    .offline-btn {
+      margin-top: 16px; width: 100%; padding: 12px; border: 0; border-radius: 14px;
+      background: #7C5CFC; color: #fff; font-weight: 700; font-size: 13px; cursor: pointer;
+    }
   </style>
 </head>
 <body class="bg-lightbg text-slate-900 dark:bg-darkbg dark:text-slate-100 select-none">
+
+  <!-- NO INTERNET OVERLAY (WORKS 100% OFFLINE WITHOUT CDN) -->
+  <div id="offline-overlay" class="hidden">
+    <div class="offline-card">
+      <div style="width:56px;height:56px;margin:0 auto 14px;border-radius:16px;background:rgba(244,63,94,0.15);color:#f43f5e;display:flex;align-items:center;justify-content:center;">
+        <svg width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M18.364 5.636a9 9 0 010 12.728m0 0l-2.829-2.829m2.829 2.829L21 21M15.536 8.464a5 5 0 010 7.072m0 0l-2.829-2.829m-4.243 2.829a4.978 4.978 0 01-1.414-2.83m-1.414 5.658a9 9 0 01-2.167-9.238m7.824 2.167a1 1 0 111.414 1.414m-1.414-1.414L3 3"/></svg>
+      </div>
+      <h3 style="margin:0 0 6px;font-size:17px;font-weight:700;">No Internet Connection</h3>
+      <p style="margin:0;font-size:12px;color:#94a3b8;line-height:1.5;">इंटरनेट कनेक्शन उपलब्ध नहीं है। कृपया मोबाइल डेटा या Wi-Fi चालू करें।</p>
+      <button class="offline-btn" onclick="retryInternetConnection()">Retry Connection</button>
+    </div>
+  </div>
+
 
   <!-- SPLASH SCREEN -->
   <div id="splash-screen" class="fixed inset-0 z-50 flex flex-col items-center justify-center bg-darkbg text-white transition-opacity duration-300">
@@ -579,6 +625,7 @@ function applyTheme() {
 function toggleTheme() {
   state.theme = state.theme === 'dark' ? 'light' : 'dark';
   localStorage.setItem('nirva_theme', state.theme);
+  checkConnectivityState();
   applyTheme();
   const savedUt = localStorage.getItem('nirva_user_theme'); if (savedUt) applySelectedUserTheme(savedUt);
 }
@@ -926,6 +973,7 @@ function attachFirebaseRoomListeners(partnerId) {
   // 3. Instant Real-Time Messages + Blue Ticks
   activeFbRoomRef = fbDb.ref('rooms/' + roomId + '/messages').limitToLast(100);
   activeFbRoomRef.on('child_added', async snap => {
+    if (!state.activeRoom || String(state.activeRoom.id) !== String(partnerId)) return;
     const m = snap.val();
     if (!m || m.deleted) return;
     if (String(m.deletedFor || '').split(',').includes(String(state.user.uniqueId))) return;
@@ -954,6 +1002,7 @@ function attachFirebaseRoomListeners(partnerId) {
   });
 
   activeFbRoomRef.on('child_changed', async snap => {
+    if (!state.activeRoom || String(state.activeRoom.id) !== String(partnerId)) return;
     const m = snap.val();
     if (!m) return;
     if (m.deleted) {
@@ -983,32 +1032,58 @@ function updateRoomHeaderPresence() {
 }
 
 
-function triggerAppNotification(title, body, tag) {
+function playNotifyTone() {
   try {
-    // Layer 1: Native Android WebView JS Bridges (Web-to-APK Studio / Android)
-    if (window.Android && typeof window.Android.showNotification === 'function') {
-      window.Android.showNotification(title, body);
-    } else if (window.WebToApk && typeof window.WebToApk.showNotification === 'function') {
-      window.WebToApk.showNotification(title, body);
-    } else if (window.NirvaBridge && typeof window.NirvaBridge.notify === 'function') {
-      window.NirvaBridge.notify(title, body);
+    if (navigator.vibrate) navigator.vibrate([160, 70, 160]);
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(880, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(1175, ctx.currentTime + 0.14);
+    gain.gain.setValueAtTime(0.08, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.22);
+    osc.connect(gain); gain.connect(ctx.destination);
+    osc.start(); osc.stop(ctx.currentTime + 0.24);
+  } catch (e) {}
+}
+
+function triggerAppNotification(title, body, tag) {
+  playNotifyTone();
+  try {
+    // Layer 1: Try all standard Android WebView JS Bridges
+    const bridges = [window.Android, window.AndroidBridge, window.WebToApk, window.NirvaBridge, window.NativeInterface];
+    for (const b of bridges) {
+      if (b && typeof b.showNotification === 'function') { b.showNotification(title, body); break; }
+      if (b && typeof b.notify === 'function') { b.notify(title, body); break; }
+    }
+    if (window.ReactNativeWebView && typeof window.ReactNativeWebView.postMessage === 'function') {
+      window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'notify', title, body }));
     }
   } catch (e) {}
 
   try {
-    // Layer 2: Service Worker / Web Notification API
-    if ('Notification' in window && Notification.permission === 'granted') {
-      if (navigator.serviceWorker && navigator.serviceWorker.controller) {
-        navigator.serviceWorker.ready.then(reg => {
-          reg.showNotification(title, { body: body, icon: DEFAULT_APP_LOGO, tag: tag || 'nirva-msg', renotify: true });
+    // Layer 2: Service Worker / Browser Notification API
+    if ('Notification' in window) {
+      if (Notification.permission === 'default') {
+        Notification.requestPermission().then(p => {
+          if (p === 'granted') triggerAppNotification(title, body, tag);
         }).catch(() => {});
-      } else {
-        new Notification(title, { body: body, icon: DEFAULT_APP_LOGO, tag: tag || 'nirva-msg' });
+      } else if (Notification.permission === 'granted') {
+        if (navigator.serviceWorker) {
+          navigator.serviceWorker.ready.then(reg => {
+            reg.showNotification(title, { body: body, icon: DEFAULT_APP_LOGO, tag: tag || 'nirva-msg', renotify: true });
+          }).catch(() => { new Notification(title, { body: body, icon: DEFAULT_APP_LOGO }); });
+        } else {
+          new Notification(title, { body: body, icon: DEFAULT_APP_LOGO, tag: tag || 'nirva-msg' });
+        }
       }
     }
   } catch (e) {}
 
-  // Layer 3: Sleek In-App Notification Banner (works everywhere even if WebView suppresses OS toast)
+  // Layer 3: Sleek In-App Top Notification Banner
   showInAppNotifyBanner(title, body);
 }
 
@@ -1035,8 +1110,33 @@ function showInAppNotifyBanner(title, body) {
 
 function requestAppNotificationPermission() {
   try {
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js').catch(() => {});
+    }
     if ('Notification' in window && Notification.permission === 'default') {
-      Notification.requestPermission().catch(() => {});
+      Notification.requestPermission().then(p => {
+        if (p === 'granted') {
+          triggerAppNotification('Nirva', 'Notifications active for chats and calls', 'nirva-welcome');
+        }
+      }).catch(() => {});
+    } else if ('Notification' in window && Notification.permission === 'granted') {
+      if (!sessionStorage.getItem('nirva_open_notified')) {
+        sessionStorage.setItem('nirva_open_notified', '1');
+        triggerAppNotification('Nirva', 'Ready for real-time chats and calls', 'nirva-welcome');
+      }
+    }
+  } catch (e) {}
+}
+
+
+function syncAndroidFcmToken() {
+  try {
+    if (window.Android && typeof window.Android.getFcmToken === 'function' && state.user) {
+      const fcmToken = window.Android.getFcmToken();
+      if (fcmToken) {
+        if (fbDb) fbDb.ref('fcmTokens/' + state.user.uniqueId).set({ token: fcmToken, updatedAt: Date.now() });
+        apiCall({ action: 'saveFcmToken', userId: state.user.uniqueId, fcmToken: fcmToken });
+      }
     }
   } catch (e) {}
 }
@@ -1055,6 +1155,25 @@ function initGlobalFirebaseNotifications() {
     snap.ref.remove();
   });
 }
+
+
+function checkConnectivityState() {
+  const ov = document.getElementById('offline-overlay');
+  const noNet = !navigator.onLine;
+  const missingCss = (typeof tailwind === 'undefined');
+  if (ov) ov.classList.toggle('hidden', !(noNet || missingCss));
+}
+
+function retryInternetConnection() {
+  if (navigator.onLine) location.reload();
+  else checkConnectivityState();
+}
+
+window.addEventListener('offline', checkConnectivityState);
+window.addEventListener('online', () => {
+  if (typeof tailwind === 'undefined') location.reload();
+  else checkConnectivityState();
+});
 
 // ==========================================
 // INITIALIZATION
@@ -1221,6 +1340,7 @@ function enterMainApp() {
   initFirebasePresence();
   requestAppNotificationPermission();
   initGlobalFirebaseNotifications();
+  syncAndroidFcmToken();
   ensureMyE2eeKeys();
   refreshAllData();
   setInterval(() => {
@@ -1349,10 +1469,12 @@ async function openChatRoom(partnerId, partnerName, subHint) {
   document.getElementById('chat-room-screen').classList.remove('hidden');
   window.history.pushState({ room: partnerId }, '');
 
-  // 0ms Instant Load from Local Cache
+  // 0ms Instant Load from Local Cache (strictly isolated to this partnerId)
+  state.roomMessages = [];
+  const ml = document.getElementById('room-messages-list'); if (ml) ml.innerHTML = '';
   const cacheKey = 'nirva_room_' + state.user.uniqueId + '_' + partnerId;
   const cached = JSON.parse(localStorage.getItem(cacheKey) || '[]');
-  state.roomMessages = cached;
+  state.roomMessages = Array.isArray(cached) ? cached : [];
   renderRoomMessages();
 
   attachFirebaseRoomListeners(partnerId);
@@ -1385,6 +1507,8 @@ function closeChatRoom() {
   clearInterval(roomPollTimer);
   detachFirebaseRoomListeners();
   state.activeRoom = null;
+  state.roomMessages = [];
+  const ml = document.getElementById('room-messages-list'); if (ml) ml.innerHTML = '';
   document.getElementById('chat-room-screen').classList.add('hidden');
   document.getElementById('bottom-nav').classList.remove('hidden');
   renderChatList();
@@ -1393,9 +1517,11 @@ function closeChatRoom() {
 
 async function loadRoomMessages(useDelta) {
   if (!state.activeRoom || state.activeRoom.type !== 'dm') return;
+  const targetPartnerId = String(state.activeRoom.id);
   const validMsgs = (state.roomMessages || []).filter(m => !m.pending && !m.failed);
   const lastTs = (useDelta && validMsgs.length) ? Number(validMsgs[validMsgs.length - 1].timestamp || 0) : 0;
-  const res = await apiCall({ action: 'getMessages', userId: state.user.uniqueId, partnerId: state.activeRoom.id, sinceTs: lastTs });
+  const res = await apiCall({ action: 'getMessages', userId: state.user.uniqueId, partnerId: targetPartnerId, sinceTs: lastTs });
+  if (!state.activeRoom || String(state.activeRoom.id) !== targetPartnerId) return;
   if (res.ok) {
     if (res.messages && res.messages.length && res.partnerPublicKey) {
       for (const msg of res.messages) {
