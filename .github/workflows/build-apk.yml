@@ -47,6 +47,10 @@ on:
         description: 'Allow Pinch-to-Zoom (true/false)'
         required: false
         default: 'false'
+      google_services_b64:
+        description: 'Base64 encoded google-services.json (optional)'
+        required: false
+        default: ''
 
 jobs:
   build-apk:
@@ -83,6 +87,7 @@ jobs:
           os.makedirs("app/src/main/java", exist_ok=True)
           os.makedirs("app/src/main/res/values", exist_ok=True)
 
+          # Detect if app build.gradle was accidentally placed at root
           if os.path.exists("build.gradle"):
               with open("build.gradle", "r", encoding="utf-8") as f:
                   root_g = f.read()
@@ -127,9 +132,14 @@ jobs:
           }
           dependencies {
               implementation platform('org.jetbrains.kotlin:kotlin-bom:1.8.22')
+              implementation platform('com.google.firebase:firebase-bom:33.1.2')
+              implementation 'com.google.firebase:firebase-messaging'
               implementation 'androidx.appcompat:appcompat:1.7.0'
               implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
               implementation 'androidx.core:core:1.13.1'
+          }
+          if (file('google-services.json').exists()) {
+              apply plugin: 'com.google.gms.google-services'
           }
           """)
 
@@ -157,6 +167,7 @@ jobs:
               with open("build.gradle", "w", encoding="utf-8") as f:
                   f.write("""plugins {
               id 'com.android.application' version '8.2.2' apply false
+              id 'com.google.gms.google-services' version '4.4.2' apply false
           }
           """)
 
@@ -176,6 +187,11 @@ jobs:
               found_java = glob.glob("**/MainActivity.java", recursive=True)
               if found_java and found_java[0] != "app/src/main/java/MainActivity.java":
                   shutil.move(found_java[0], "app/src/main/java/MainActivity.java")
+
+          if not os.path.exists("app/src/main/java/NirvaMessagingService.java"):
+              found_fcm = glob.glob("**/NirvaMessagingService.java", recursive=True)
+              if found_fcm and found_fcm[0] != "app/src/main/java/NirvaMessagingService.java":
+                  shutil.move(found_fcm[0], "app/src/main/java/NirvaMessagingService.java")
           EOF
 
       - name: Inject Dynamic App Configuration (Safe Escaping)
@@ -192,10 +208,12 @@ jobs:
           ZOOM_ENABLED: ${{ github.event.inputs.zoom_enabled }}
         run: |
           python3 - << 'EOF'
-          import os, re, shutil
+          import os, shutil
           from xml.sax.saxutils import escape
 
-          raw_pkg = os.environ['PACKAGE_NAME'].strip().lower().replace('-', '_')
+          import re
+          raw_pkg = os.environ['PACKAGE_NAME'].strip().lower()
+          raw_pkg = raw_pkg.replace('-', '_')
           parts = [re.sub(r'[^a-z0-9_]', '', p) for p in raw_pkg.split('.') if p]
           parts = [('a' + p if (not p or not p[0].isalpha()) else p) for p in parts]
           if len(parts) < 2:
@@ -209,6 +227,11 @@ jobs:
           target_main = f"{java_dir}/MainActivity.java"
           if os.path.exists(root_main) and root_main != target_main:
               shutil.move(root_main, target_main)
+
+          root_fcm = "app/src/main/java/NirvaMessagingService.java"
+          target_fcm = f"{java_dir}/NirvaMessagingService.java"
+          if os.path.exists(root_fcm) and root_fcm != target_fcm:
+              shutil.move(root_fcm, target_fcm)
 
           os.makedirs("app/src/main/res/values", exist_ok=True)
           safe_app_name = escape(os.environ['APP_NAME'], {"'": "\\'"})
@@ -235,7 +258,7 @@ jobs:
                   with open("app/build.gradle", "w", encoding="utf-8") as f:
                       f.write(g_txt)
 
-          for path in ["app/src/main/AndroidManifest.xml", target_main, "app/build.gradle"]:
+          for path in ["app/src/main/AndroidManifest.xml", target_main, target_fcm, "app/build.gradle"]:
               if os.path.exists(path):
                   with open(path, "r", encoding="utf-8") as f:
                       content = f.read()
