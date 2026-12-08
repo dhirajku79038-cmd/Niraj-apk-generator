@@ -9,6 +9,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
@@ -54,8 +55,10 @@ import org.json.JSONObject;
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -132,6 +135,7 @@ public class MainActivity extends AppCompatActivity {
         configureWebView();
         createNotificationChannel();
         requestAllRuntimePermissions();
+        initFirebaseMessagingToken();
 
         String launchTarget = getIntent().getStringExtra("targetUrl");
         if (launchTarget != null && !launchTarget.isEmpty()) {
@@ -308,7 +312,9 @@ public class MainActivity extends AppCompatActivity {
         cookieManager.setAcceptCookie(true);
         cookieManager.setAcceptThirdPartyCookies(webView, true);
 
-        webView.addJavascriptInterface(new AndroidBridge(), "AndroidBridge");
+        AndroidBridge bridge = new AndroidBridge();
+        webView.addJavascriptInterface(bridge, "AndroidBridge");
+        webView.addJavascriptInterface(bridge, "Android");
 
         webView.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> {
             try {
@@ -645,6 +651,17 @@ public class MainActivity extends AppCompatActivity {
     }
 
     public class AndroidBridge {
+        @JavascriptInterface
+        public String getFcmToken() {
+            SharedPreferences prefs = getSharedPreferences("w2a_prefs", Context.MODE_PRIVATE);
+            return prefs.getString("fcm_token", "");
+        }
+
+        @JavascriptInterface
+        public void showNotification(String title, String message) {
+            showNotification(title, message, "");
+        }
+
         @JavascriptInterface
         public void showNotification(String title, String message, String targetUrl) {
             Intent intent = new Intent(MainActivity.this, MainActivity.class);
