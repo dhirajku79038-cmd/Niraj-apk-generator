@@ -16,6 +16,8 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -26,7 +28,9 @@ import android.webkit.PermissionRequest;
 import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -48,6 +52,7 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -85,6 +90,16 @@ public class MainActivity extends AppCompatActivity {
 
     private String activeWebUrl = BASE_WEB_URL;
     private String activeThemeColor = DEFAULT_THEME_COLOR;
+    private long activeConfigVersion = -1L;
+    private long lastBackPressedAt = 0L;
+    private final Handler syncHandler = new Handler(Looper.getMainLooper());
+    private final Runnable autoSyncRunnable = new Runnable() {
+        @Override
+        public void run() {
+            pollServerUpdates();
+            syncHandler.postDelayed(this, 20000);
+        }
+    };
     private boolean activeZoomEnabled = DEFAULT_ZOOM_ENABLED;
 
     @Override
@@ -124,6 +139,7 @@ public class MainActivity extends AppCompatActivity {
         } else {
             fetchRemoteConfigAndLoad();
         }
+        syncHandler.postDelayed(autoSyncRunnable, 20000);
     }
 
     @Override
@@ -225,7 +241,7 @@ public class MainActivity extends AppCompatActivity {
         killSwitchOverlay.setVisibility(View.GONE);
 
         TextView ksTitle = new TextView(this);
-        ksTitle.setText("Service Temporarily Paused");
+        ksTitle.setText("App Under Maintenance");
         ksTitle.setTextColor(Color.WHITE);
         ksTitle.setTextSize(20);
         ksTitle.setGravity(Gravity.CENTER);
@@ -316,6 +332,27 @@ public class MainActivity extends AppCompatActivity {
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                if ("appassets.androidplatform.net".equals(uri.getHost()) && uri.getPath() != null && uri.getPath().startsWith("/assets/")) {
+                    try {
+                        String assetPath = uri.getPath().substring("/assets/".length());
+                        if (assetPath.isEmpty()) assetPath = "index.html";
+                        InputStream is = getAssets().open(assetPath);
+                        String mime = "text/html";
+                        if (assetPath.endsWith(".js")) mime = "application/javascript";
+                        else if (assetPath.endsWith(".css")) mime = "text/css";
+                        else if (assetPath.endsWith(".png")) mime = "image/png";
+                        else if (assetPath.endsWith(".jpg") || assetPath.endsWith(".jpeg")) mime = "image/jpeg";
+                        else if (assetPath.endsWith(".svg")) mime = "image/svg+xml";
+                        else if (assetPath.endsWith(".json")) mime = "application/json";
+                        return new WebResourceResponse(mime, "UTF-8", is);
+                    } catch (Exception ignored) {}
+                }
+                return super.shouldInterceptRequest(view, request);
+            }
+
+            @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 String url = uri.toString();
@@ -334,6 +371,22 @@ public class MainActivity extends AppCompatActivity {
                     startActivity(new Intent(Intent.ACTION_VIEW, uri));
                 } catch (Exception ignored) {}
                 return true;
+            }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                super.onReceivedError(view, request, error);
+                if (request != null && request.isForMainFrame()) {
+                    showMaintenanceScreen("App is under maintenance. Please wait a few moments.");
+                }
+            }
+
+            @Override
+            public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse errorResponse) {
+                super.onReceivedHttpError(view, request, errorResponse);
+                if (request != null && request.isForMainFrame() && errorResponse != null && errorResponse.getStatusCode() >= 400) {
+                    showMaintenanceScreen("App is under maintenance. Please wait a few moments.");
+                }
             }
 
             @Override
@@ -430,8 +483,9 @@ public class MainActivity extends AppCompatActivity {
                 if (json.optBoolean("ok", false)) {
                     JSONObject cfg = json.optJSONObject("config");
                     if (cfg != null) {
+                        activeConfigVersion = cfg.optLong("configVersion", activeConfigVersion);
                         String remoteUrl = cfg.optString("webUrl", activeWebUrl);
-                        if (!remoteUrl.isEmpty()) activeWebUrl = remoteUrl;
+                        if (!remoteUrl.isEmpty() && !isTamperedOrInvalidUrl(remoteUrl)) activeWebUrl = remoteUrl;
                         activeThemeColor = cfg.optString("themeColor", activeThemeColor);
 
                         boolean killSwitch = cfg.optBoolean("killSwitch", false);
@@ -467,12 +521,80 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
+    private boolean isTamperedOrInvalidUrl(String url) {
+        if (url == null || url.trim().isEmpty()) return true;
+        String lower = url.trim().toLowerCase();
+        if (lower.startsWith("file:///android_asset/")) return false;
+        if (!lower.startsWith("http://") && !lower.startsWith("https://")) return true;
+        if (lower.contains("example.com") || lower.contains("niraj-apk.netlify.app")) return true;
+        return false;
+    }
+
+    private void showMaintenanceScreen(String msg) {
+        runOnUiThread(() -> {
+            splashOverlay.setVisibility(View.GONE);
+            killSwitchMessageView.setText(msg != null && !msg.isEmpty() ? msg : "App is under maintenance. Please wait a few moments.");
+            killSwitchOverlay.setVisibility(View.VISIBLE);
+        });
+    }
+
     private void loadZeroCacheUrl(String rawUrl) {
-        if (rawUrl == null || rawUrl.isEmpty()) return;
+        if (isTamperedOrInvalidUrl(rawUrl)) {
+            if (BASE_WEB_URL != null && BASE_WEB_URL.startsWith("file:///android_asset/")) {
+                rawUrl = BASE_WEB_URL;
+            } else {
+                showMaintenanceScreen("App is under maintenance. Please wait a few moments.");
+                return;
+            }
+        }
+        if (rawUrl.startsWith("file:///android_asset/")) {
+            String assetSub = rawUrl.substring("file:///android_asset/".length());
+            webView.clearCache(true);
+            webView.loadUrl("https://appassets.androidplatform.net/assets/" + assetSub);
+            return;
+        }
         String sep = rawUrl.contains("?") ? "&" : "?";
         String timestamped = rawUrl + sep + "v=" + System.currentTimeMillis();
         webView.clearCache(true);
         webView.loadUrl(timestamped);
+    }
+
+    private void pollServerUpdates() {
+        if (GAS_API_URL == null || GAS_API_URL.isEmpty() || GAS_API_URL.startsWith("__")) return;
+        executor.execute(() -> {
+            try {
+                String endpoint = GAS_API_URL + (GAS_API_URL.contains("?") ? "&" : "?")
+                    + "action=get_config&t=" + System.currentTimeMillis();
+                HttpURLConnection conn = (HttpURLConnection) new URL(endpoint).openConnection();
+                conn.setRequestMethod("GET");
+                conn.setConnectTimeout(6000);
+                conn.setReadTimeout(6000);
+                conn.setUseCaches(false);
+                BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream()));
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = reader.readLine()) != null) sb.append(line);
+                reader.close();
+                JSONObject json = new JSONObject(sb.toString());
+                if (json.optBoolean("ok", false)) {
+                    JSONObject cfg = json.optJSONObject("config");
+                    if (cfg != null) {
+                        long ver = cfg.optLong("configVersion", -1L);
+                        boolean ks = cfg.optBoolean("killSwitch", false);
+                        String ksMsg = cfg.optString("killSwitchMessage", "App is under maintenance. Please wait a few moments.");
+                        if (activeConfigVersion == -1L) {
+                            activeConfigVersion = ver;
+                        } else if (ver != activeConfigVersion) {
+                            activeConfigVersion = ver;
+                            runOnUiThread(() -> {
+                                if (ks) showMaintenanceScreen(ksMsg);
+                                else fetchRemoteConfigAndLoad();
+                            });
+                        }
+                    }
+                }
+            } catch (Exception ignored) {}
+        });
     }
 
     private void requestAllRuntimePermissions() {
@@ -576,11 +698,23 @@ public class MainActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onDestroy() {
+        syncHandler.removeCallbacks(autoSyncRunnable);
+        super.onDestroy();
+    }
+
+    @Override
     public void onBackPressed() {
         if (webView != null && webView.canGoBack()) {
             webView.goBack();
-        } else {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (now - lastBackPressedAt < 2000) {
             super.onBackPressed();
+        } else {
+            lastBackPressedAt = now;
+            Toast.makeText(this, "Press back again to exit", Toast.LENGTH_SHORT).show();
         }
     }
 }
