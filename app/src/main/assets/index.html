@@ -1,0 +1,1420 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Web-to-APK Studio — Cloud App Builder &amp; Live Admin</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.35); border-radius: 9999px; }
+    .phone-frame {
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.55), inset 0 0 0 2px rgba(255, 255, 255, 0.08);
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen transition-colors duration-200">
+
+  <!-- Header -->
+  <header class="sticky top-0 z-30 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-sm">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect>
+            <line x1="12" y1="18" x2="12.01" y2="18"></line>
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-base font-bold tracking-tight">Web-to-APK Studio</h1>
+          <p class="text-xs text-slate-500 dark:text-slate-400">Cloud APK Builder &amp; Live App Control Center</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2.5">
+        <span id="connectionBadge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+          <span id="connectionDot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+          <span id="connectionText">Connecting...</span>
+        </span>
+        <button id="themeToggleBtn" type="button" aria-label="Toggle theme" class="p-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+          <svg class="w-4 h-4 hidden dark:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+          <svg class="w-4 h-4 block dark:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <nav class="max-w-7xl mx-auto px-4 sm:px-6 flex gap-1 overflow-x-auto border-t border-slate-100 dark:border-slate-800/80">
+      <button data-tab="create" class="tab-btn inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold border-b-2 border-blue-600 text-blue-600 dark:text-blue-400 whitespace-nowrap">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+        Create APK
+      </button>
+      <button data-tab="kill" class="tab-btn inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 whitespace-nowrap">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+        Kill Switch
+      </button>
+      <button data-tab="radar" class="tab-btn inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 whitespace-nowrap">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+        Location Radar
+      </button>
+      <button data-tab="notifications" class="tab-btn inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 whitespace-nowrap">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+        Push Broadcast
+      </button>
+      <button data-tab="setup" class="tab-btn inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 whitespace-nowrap">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        Repo Setup
+      </button>
+    </nav>
+  </header>
+
+  <!-- Confirmation Modal -->
+  <div id="confirmModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm">
+    <div class="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-6 shadow-2xl space-y-4">
+      <div class="flex items-start gap-3">
+        <div id="confirmIconBox" class="w-10 h-10 rounded-xl bg-blue-600/15 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+        </div>
+        <div>
+          <h3 id="confirmTitle" class="text-base font-bold">Confirm Action</h3>
+          <p id="confirmMessage" class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1 leading-relaxed"></p>
+        </div>
+      </div>
+      <div class="flex items-center justify-end gap-2.5 pt-2">
+        <button id="confirmCancelBtn" type="button" class="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition">Cancel</button>
+        <button id="confirmProceedBtn" type="button" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold transition">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Banner -->
+  <div id="toastBanner" class="hidden fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-xl shadow-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-medium flex items-center gap-2.5">
+    <span id="toastDot" class="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0"></span>
+    <span id="toastText"></span>
+  </div>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+
+    <!-- TAB 1: CREATE APK (UNIFIED EDITING STUDIO + BUILDER) -->
+    <section id="tab-create" class="tab-panel grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <!-- Left Studio Panel -->
+      <div class="lg:col-span-7 space-y-5">
+        <!-- App Identity Card -->
+        <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="text-base font-bold">App Configuration Studio</h2>
+              <p class="text-xs text-slate-500 dark:text-slate-400">Customize your application identity, target URL, and native controls.</p>
+            </div>
+            <span id="configVersionBadge" class="text-xs font-mono px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-500">Draft</span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5">Application Name</label>
+              <input id="appNameInput" type="text" value="My Web App" class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5">Android Package ID</label>
+              <input id="packageNameInput" type="text" value="com.studio.webtoapk" class="w-full px-3 py-2 text-sm font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none" />
+            </div>
+          </div>
+
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between">
+              <label class="text-xs font-semibold text-slate-500 dark:text-slate-400">App Source Mode</label>
+              <div class="inline-flex rounded-lg border border-slate-300 dark:border-slate-700 p-0.5 bg-slate-100 dark:bg-slate-800 text-xs font-semibold">
+                <button id="modeUrlBtn" type="button" class="px-2.5 py-1 rounded-md bg-blue-600 text-white transition">Website URL</button>
+                <button id="modeOfflineBtn" type="button" class="px-2.5 py-1 rounded-md text-slate-600 dark:text-slate-300 transition">Offline HTML File</button>
+              </div>
+            </div>
+            <div id="urlSourceWrapper">
+              <input id="webUrlInput" type="url" value="https://example.com" placeholder="https://your-website.com" class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none" />
+            </div>
+            <div id="offlineSourceWrapper" class="hidden space-y-2">
+              <label class="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-lg border border-dashed border-blue-400 dark:border-blue-600 bg-blue-50/40 dark:bg-blue-950/20 cursor-pointer hover:bg-blue-50 dark:hover:bg-blue-950/30 transition">
+                <div class="min-w-0">
+                  <div id="offlineFileName" class="text-xs font-semibold text-blue-700 dark:text-blue-300 truncate">Upload HTML Game or App (.html) — No Hosting Needed</div>
+                  <div class="text-[11px] text-slate-500">Packed directly inside APK assets/index.html</div>
+                </div>
+                <span class="shrink-0 px-3 py-1 rounded-md bg-blue-600 text-white text-xs font-semibold">Choose HTML</span>
+                <input id="offlineHtmlInput" type="file" accept=".html,.htm,text/html" class="hidden" />
+              </label>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5">Primary Theme Color</label>
+              <div class="flex items-center gap-2">
+                <input id="themeColorPicker" type="color" value="#2563EB" class="w-10 h-10 rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer bg-transparent" />
+                <input id="themeColorHex" type="text" value="#2563EB" class="flex-1 px-3 py-2 text-sm font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5">App Icon (PNG / JPG)</label>
+              <div class="flex items-center gap-2">
+                <label class="flex-1 inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold rounded-lg border border-dashed border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                  <span>Upload Icon</span>
+                  <input id="appIconInput" type="file" accept="image/*" class="hidden" />
+                </label>
+                <button id="clearIconBtn" type="button" class="px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800">Clear</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Native Features Card -->
+        <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+          <div class="flex items-center justify-between">
+            <h2 class="text-base font-bold">Native WebView Controls</h2>
+            <button id="testSplashBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+              Test Splash
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label class="flex items-center justify-between p-3 rounded-xl border border-slate-200 dark:border-slate-800 cursor-pointer">
+              <div>
+                <div class="text-sm font-semibold">Splash Screen</div>
+                <div class="text-xs text-slate-500">Show loader on launch</div>
+              </div>
+              <input id="splashToggle" type="checkbox" checked class="w-4 h-4 accent-blue-600" />
+            </label>
+
+            <label class="flex items-center justify-between p-3 rounded-xl border border-slate-200 dark:border-slate-800 cursor-pointer">
+              <div>
+                <div class="text-sm font-semibold">Bottom Navigation</div>
+                <div class="text-xs text-slate-500">Back, Home, Reload, Forward</div>
+              </div>
+              <input id="bottomNavToggle" type="checkbox" checked class="w-4 h-4 accent-blue-600" />
+            </label>
+
+            <label class="flex items-center justify-between p-3 rounded-xl border border-slate-200 dark:border-slate-800 cursor-pointer">
+              <div>
+                <div class="text-sm font-semibold">Floating Call Button</div>
+                <div class="text-xs text-slate-500">Quick WebRTC / support trigger</div>
+              </div>
+              <input id="floatingCallToggle" type="checkbox" class="w-4 h-4 accent-blue-600" />
+            </label>
+
+            <label class="flex items-center justify-between p-3 rounded-xl border border-slate-200 dark:border-slate-800 cursor-pointer">
+              <div>
+                <div class="text-sm font-semibold">Pull-to-Refresh</div>
+                <div class="text-xs text-slate-500">Swipe down to reload</div>
+              </div>
+              <input id="pullRefreshToggle" type="checkbox" checked class="w-4 h-4 accent-blue-600" />
+            </label>
+
+            <label class="sm:col-span-2 flex items-center justify-between p-3 rounded-xl border border-slate-200 dark:border-slate-800 cursor-pointer">
+              <div>
+                <div class="text-sm font-semibold">Allow Pinch-to-Zoom</div>
+                <div class="text-xs text-slate-500">Disabled by default for native app experience</div>
+              </div>
+              <input id="zoomToggle" type="checkbox" class="w-4 h-4 accent-blue-600" />
+            </label>
+          </div>
+        </div>
+
+        <!-- Unified Save / Reset & Generate APK / Status Panel -->
+        <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+          <div class="flex items-center justify-between">
+            <h2 class="text-base font-bold">Save, Publish &amp; Build APK</h2>
+            <span class="text-xs text-slate-500 dark:text-slate-400">All-in-One Studio Controls</span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <input id="ghRepoInput" type="text" placeholder="GitHub Repo (e.g. username/apk-builder)" class="px-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            <input id="ghTokenInput" type="password" placeholder="GitHub Token (ghp_...)" class="px-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+
+          <!-- Row 1: Save + Reset -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <button id="saveConfigBtn" type="button" class="sm:col-span-2 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-200 text-white text-sm font-semibold shadow-sm transition">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+              Save Configuration
+            </button>
+            <button id="resetStudioBtn" type="button" class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-semibold transition">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+              Reset
+            </button>
+          </div>
+
+          <!-- Row 2: Publish Update + Generate APK + Build Status -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <button id="publishUpdateBtn" type="button" class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm transition">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2L11 13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+              Publish Update
+            </button>
+            <button id="triggerGhBuildBtn" type="button" class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-sm transition">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+              Generate APK
+            </button>
+            <button id="checkGhStatusBtn" type="button" class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-semibold transition">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+              Build Status
+            </button>
+          </div>
+
+          <!-- Action Feedback & APK Download Box -->
+          <div id="studioFeedbackBox" class="hidden p-3.5 rounded-xl border border-blue-500/30 bg-blue-500/10 text-xs font-medium text-blue-700 dark:text-blue-300"></div>
+
+          <div id="ghBuildStatusBox" class="hidden p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <div>
+              <div id="ghBuildStatusTitle" class="font-bold text-emerald-600 dark:text-emerald-400 text-sm">Build Queued</div>
+              <div id="ghBuildStatusDesc" class="text-slate-600 dark:text-slate-300 mt-0.5">Compiling APK in the cloud. Click Build Status after 1-2 minutes.</div>
+            </div>
+            <a id="ghActionsLink" href="#" target="_blank" rel="noopener" class="shrink-0 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700">Open &amp; Download APK</a>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Interactive Phone Preview -->
+      <div class="lg:col-span-5 flex flex-col items-center lg:sticky lg:top-28">
+        <div class="w-full max-w-[330px] rounded-[2.5rem] bg-slate-900 p-3 phone-frame border border-slate-700">
+          <div class="relative w-full h-[610px] rounded-[2rem] overflow-hidden bg-white dark:bg-slate-950 flex flex-col">
+            <div id="previewStatusBar" class="px-5 py-2 flex items-center justify-between text-[11px] font-semibold text-white transition-colors" style="background:#2563EB;">
+              <span>10:03</span>
+              <div class="w-16 h-3.5 rounded-full bg-black/30"></div>
+              <div class="flex items-center gap-1.5">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
+                <span>100%</span>
+              </div>
+            </div>
+
+            <div class="relative flex-1 flex flex-col bg-slate-100 dark:bg-slate-900 overflow-hidden">
+              <div id="previewPullHint" class="text-center py-1 text-[10px] text-slate-400 border-b border-slate-200 dark:border-slate-800">
+                Pull down to refresh
+              </div>
+
+              <div id="previewAppHeader" class="px-4 py-3 flex items-center gap-3 text-white shadow-sm transition-colors" style="background:#2563EB;">
+                <div id="previewIconBox" class="w-8 h-8 rounded-lg bg-white/20 flex items-center justify-center overflow-hidden shrink-0">
+                  <svg class="w-4 h-4 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                </div>
+                <div class="min-w-0 flex-1">
+                  <div id="previewAppName" class="text-sm font-bold truncate">My Web App</div>
+                  <div id="previewWebUrl" class="text-[10px] opacity-80 truncate">https://example.com</div>
+                </div>
+              </div>
+
+              <div class="flex-1 p-4 flex flex-col justify-between overflow-y-auto">
+                <div class="space-y-3">
+                  <div class="p-3.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-sm">
+                    <div class="text-xs font-bold mb-1">Live WebView Session</div>
+                    <div class="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                      Zero-cache remote sync active. Permissions auto-granted for Camera, Mic, GPS, Media, and Notifications.
+                    </div>
+                  </div>
+                  <div class="grid grid-cols-2 gap-2.5">
+                    <div class="p-3 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                      <div class="text-[10px] text-slate-400">Package ID</div>
+                      <div id="previewPkgText" class="text-[11px] font-mono font-semibold truncate">com.studio.webtoapk</div>
+                    </div>
+                    <div class="p-3 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                      <div class="text-[10px] text-slate-400">Cache Policy</div>
+                      <div class="text-[11px] font-semibold text-emerald-500">LOAD_NO_CACHE</div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="pt-3">
+                  <button id="toggleLiveIframeBtn" type="button" class="w-full py-2 px-3 rounded-lg text-xs font-semibold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 transition">
+                    Test Live URL in Preview
+                  </button>
+                </div>
+              </div>
+
+              <iframe id="previewIframe" class="hidden absolute inset-0 w-full h-full border-0 bg-white" sandbox="allow-scripts allow-same-origin allow-forms"></iframe>
+
+              <button id="previewFloatingCall" type="button" class="hidden absolute bottom-4 right-4 w-11 h-11 rounded-full text-white shadow-lg flex items-center justify-center transition" style="background:#2563EB;" title="Quick Call">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+              </button>
+
+              <div id="previewSplashOverlay" class="hidden absolute inset-0 z-20 bg-slate-900 text-white flex flex-col items-center justify-center p-6">
+                <div id="previewSplashIcon" class="w-16 h-16 rounded-2xl bg-blue-600 flex items-center justify-center mb-4 overflow-hidden shadow-lg">
+                  <svg class="w-8 h-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+                </div>
+                <div id="previewSplashTitle" class="text-base font-bold mb-2">My Web App</div>
+                <div class="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
+              </div>
+
+              <div id="previewKillSwitchOverlay" class="hidden absolute inset-0 z-30 bg-slate-950/95 text-white flex flex-col items-center justify-center p-6 text-center">
+                <div class="w-14 h-14 rounded-2xl bg-red-500/20 border border-red-500/40 flex items-center justify-center mb-4">
+                  <svg class="w-7 h-7 text-red-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                </div>
+                <div class="text-base font-bold mb-1.5">Service Temporarily Paused</div>
+                <p id="previewKillSwitchText" class="text-xs text-slate-400 leading-relaxed">This application is currently undergoing scheduled maintenance.</p>
+              </div>
+            </div>
+
+            <div id="previewBottomNav" class="bg-slate-900 text-slate-300 px-3 py-2.5 grid grid-cols-4 gap-1 text-[10px] font-medium border-t border-slate-800">
+              <div class="flex flex-col items-center gap-1">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+                <span>Back</span>
+              </div>
+              <div class="flex flex-col items-center gap-1 text-white">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+                <span>Home</span>
+              </div>
+              <div class="flex flex-col items-center gap-1">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                <span>Reload</span>
+              </div>
+              <div class="flex flex-col items-center gap-1">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+                <span>Forward</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: DEDICATED KILL SWITCH & LIVE UPDATE -->
+    <section id="tab-kill" class="tab-panel hidden max-w-3xl mx-auto space-y-5">
+      <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
+        <div class="flex items-start justify-between gap-4">
+          <div>
+            <h2 class="text-lg font-bold">Remote Kill Switch &amp; Live Control</h2>
+            <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">Immediately suspend or restore access across all installed APKs and web clients without rebuilding.</p>
+          </div>
+          <span id="killStatusPill" class="px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">App Active</span>
+        </div>
+
+        <label class="flex items-center justify-between p-4 rounded-xl border border-red-200 dark:border-red-900/50 bg-red-50/50 dark:bg-red-950/20 cursor-pointer">
+          <div class="flex items-center gap-3">
+            <svg class="w-6 h-6 text-red-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+            <div>
+              <div class="text-sm font-bold text-red-600 dark:text-red-400">Enable Maintenance Kill Switch</div>
+              <div class="text-xs text-slate-600 dark:text-slate-400">Displays a full-screen lock message to all active users</div>
+            </div>
+          </div>
+          <input id="killSwitchToggle" type="checkbox" class="w-5 h-5 accent-red-600" />
+        </label>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5">Maintenance Notice Message</label>
+          <textarea id="killSwitchMsgInput" rows="3" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-red-500">This application is currently undergoing scheduled maintenance. Please check back shortly.</textarea>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-3">
+          <button id="applyKillSwitchBtn" type="button" class="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-semibold transition">
+            Apply &amp; Publish Kill Switch
+          </button>
+          <button id="previewKillTabBtn" type="button" class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-semibold transition">
+            Preview on Phone Mockup
+          </button>
+        </div>
+
+        <div id="killFeedbackBox" class="hidden p-3.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-xs font-medium text-emerald-700 dark:text-emerald-300"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: LIVE USER LOCATION RADAR -->
+    <section id="tab-radar" class="tab-panel hidden space-y-5">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+        <div>
+          <h2 class="text-base font-bold">Live User Location Radar</h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400">Real-time GPS coordinates synced automatically from active APK users.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <label class="inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer">
+            <input id="autoRefreshRadarToggle" type="checkbox" checked class="w-3.5 h-3.5 accent-blue-600" />
+            <span>Auto-Refresh (15s)</span>
+          </label>
+          <button id="refreshRadarBtn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition">
+            Refresh
+          </button>
+          <button id="testLocationPingBtn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+            Test GPS Ping
+          </button>
+          <button id="clearRadarBtn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border border-red-300 dark:border-red-800 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 transition">
+            Clear Radar
+          </button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <div class="text-xs text-slate-500 dark:text-slate-400">Tracked Devices</div>
+          <div id="radarTotalCount" class="text-2xl font-bold mt-1">0</div>
+        </div>
+        <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <div class="text-xs text-slate-500 dark:text-slate-400">Active (Last 5 Min)</div>
+          <div id="radarActiveCount" class="text-2xl font-bold text-emerald-500 mt-1">0</div>
+        </div>
+        <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <div class="text-xs text-slate-500 dark:text-slate-400">Last Radar Sync</div>
+          <div id="radarLastSync" class="text-sm font-semibold mt-2">Never</div>
+        </div>
+      </div>
+
+      <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+        <div class="p-4 border-b border-slate-200 dark:border-slate-800">
+          <input id="radarSearchInput" type="search" placeholder="Filter by User ID or Device..." class="w-full max-w-xs px-3 py-1.5 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-sm">
+            <thead class="bg-slate-50 dark:bg-slate-800/60 text-xs uppercase text-slate-500 dark:text-slate-400">
+              <tr>
+                <th class="px-4 py-3">User ID</th>
+                <th class="px-4 py-3">Device</th>
+                <th class="px-4 py-3">Coordinates</th>
+                <th class="px-4 py-3">Accuracy</th>
+                <th class="px-4 py-3">Last Seen</th>
+                <th class="px-4 py-3 text-right">Map Action</th>
+              </tr>
+            </thead>
+            <tbody id="radarTableBody" class="divide-y divide-slate-200 dark:divide-slate-800">
+              <tr>
+                <td colspan="6" class="px-4 py-8 text-center text-sm text-slate-500">Click Refresh to load tracked device locations.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: PUSH NOTIFICATION BROADCAST -->
+    <section id="tab-notifications" class="tab-panel hidden grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div class="lg:col-span-7 space-y-5">
+        <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+          <h2 class="text-base font-bold">Push Notification Broadcast</h2>
+          <div>
+            <label class="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5">Notification Title</label>
+            <input id="notifTitleInput" type="text" value="New Update Available" class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5">Message Body</label>
+            <textarea id="notifMessageInput" rows="3" class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">Open the app to explore the latest features and live updates.</textarea>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5">Target URL (Optional Deep Link)</label>
+            <input id="notifTargetUrlInput" type="url" placeholder="https://example.com/offers" class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+          <button id="sendBroadcastBtn" type="button" class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition">
+            Send Broadcast Now
+          </button>
+          <div id="notifFeedbackBox" class="hidden p-3.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-xs font-medium text-emerald-700 dark:text-emerald-300"></div>
+        </div>
+
+        <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-bold">Recent Broadcast History</h3>
+            <button id="refreshNotifsBtn" type="button" class="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline">Refresh</button>
+          </div>
+          <div id="notifHistoryList" class="space-y-2.5 text-sm text-slate-500">No broadcasts loaded yet.</div>
+        </div>
+      </div>
+
+      <div class="lg:col-span-5 flex flex-col items-center">
+        <div class="w-full max-w-[330px] rounded-[2.5rem] bg-slate-900 p-3 phone-frame border border-slate-700">
+          <div class="relative w-full h-[540px] rounded-[2rem] overflow-hidden bg-gradient-to-br from-slate-900 via-slate-800 to-blue-950 text-white p-5 flex flex-col justify-between">
+            <div class="text-center pt-6">
+              <div class="text-5xl font-light tracking-tight">10:03</div>
+              <div class="text-xs text-slate-300 mt-1">Lock-Screen Preview</div>
+            </div>
+
+            <div class="rounded-2xl bg-white/15 backdrop-blur-md border border-white/15 p-3.5 space-y-1.5 shadow-lg">
+              <div class="flex items-center justify-between text-[11px] text-slate-200">
+                <div class="flex items-center gap-2">
+                  <div id="lockPreviewIcon" class="w-4 h-4 rounded bg-blue-500 flex items-center justify-center overflow-hidden">
+                    <svg class="w-2.5 h-2.5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/></svg>
+                  </div>
+                  <span id="lockPreviewAppName" class="font-semibold">My Web App</span>
+                </div>
+                <span class="text-slate-300">now</span>
+              </div>
+              <div id="lockPreviewTitle" class="text-sm font-bold leading-snug">New Update Available</div>
+              <div id="lockPreviewMessage" class="text-xs text-slate-200 leading-relaxed">Open the app to explore the latest features and live updates.</div>
+            </div>
+
+            <div class="flex justify-center pb-2">
+              <div class="w-24 h-1 rounded-full bg-white/40"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: REPO SETUP & ADVANCED DEVELOPER TOOLS -->
+    <section id="tab-setup" class="tab-panel hidden max-w-4xl mx-auto space-y-5">
+      <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base font-bold">GitHub Repository Setup</h2>
+            <p class="text-xs text-slate-500 dark:text-slate-400">One-time Android template setup for cloud APK compilation.</p>
+          </div>
+          <button id="downloadGhZipBtn" type="button" class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition">
+            Download Repo Setup ZIP
+          </button>
+        </div>
+      </div>
+
+      <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+        <button id="toggleAdvancedCodeBtn" type="button" class="w-full px-5 py-3.5 flex items-center justify-between text-left text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition">
+          <span>Advanced Developer Code &amp; Manual Config</span>
+          <svg id="advCodeChevron" class="w-4 h-4 transition-transform" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <div id="advancedCodeWrapper" class="hidden p-5 pt-0 space-y-4 border-t border-slate-200 dark:border-slate-800">
+          <div class="flex justify-end pt-3">
+            <button id="copyWorkflowJsonBtn" type="button" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800">
+              Copy Workflow Inputs JSON
+            </button>
+          </div>
+          <div id="codeBlocksContainer" class="space-y-4"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      'use strict';
+
+      var GAS_API_URL = 'https://script.google.com/macros/s/AKfycby6PT8BVeX73C9eVP79yWd5-CHgYsSQOxKE1srqlW4hIn-PHU5iMsyqW2_LglNqYRii5A/exec';
+      var STORAGE_KEY_THEME = 'w2a_studio_theme';
+      var STORAGE_KEY_GH_REPO = 'w2a_studio_gh_repo';
+      var STORAGE_KEY_GH_PAT = 'w2a_studio_gh_pat';
+
+      var DEFAULT_STATE = {
+        appName: 'My Web App',
+        packageName: 'com.studio.webtoapk',
+        sourceMode: 'url',
+        offlineHtmlContent: '',
+        offlineHtmlName: '',
+        webUrl: 'https://example.com',
+        themeColor: '#2563EB',
+        appIcon: '',
+        splashEnabled: true,
+        bottomNavEnabled: true,
+        floatingCallEnabled: false,
+        pullToRefreshEnabled: true,
+        zoomEnabled: false,
+        killSwitch: false,
+        killSwitchMessage: 'This application is currently undergoing scheduled maintenance. Please check back shortly.'
+      };
+
+      var state = Object.assign({
+        gasUrl: GAS_API_URL,
+        configVersion: null,
+        locations: [],
+        notifications: [],
+        iframeLoaded: false
+      }, DEFAULT_STATE);
+
+      function $(id) { return document.getElementById(id); }
+
+      function showToast(msg, isError) {
+        var banner = $('toastBanner');
+        $('toastText').textContent = msg;
+        $('toastDot').className = 'w-2.5 h-2.5 rounded-full shrink-0 ' + (isError ? 'bg-red-500' : 'bg-emerald-500');
+        banner.classList.remove('hidden');
+        clearTimeout(showToast._timer);
+        showToast._timer = setTimeout(function () { banner.classList.add('hidden'); }, 4000);
+      }
+
+      function showInlineFeedback(elId, msg, isError) {
+        var el = $(elId);
+        if (!el) return;
+        el.textContent = msg;
+        el.className = 'p-3.5 rounded-xl border text-xs font-semibold ' + (isError
+          ? 'border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300'
+          : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300');
+        el.classList.remove('hidden');
+      }
+
+      function showConfirmModal(title, message, confirmLabel, isDanger, onConfirm) {
+        $('confirmTitle').textContent = title;
+        $('confirmMessage').textContent = message;
+        var proceedBtn = $('confirmProceedBtn');
+        proceedBtn.textContent = confirmLabel || 'Confirm';
+        proceedBtn.className = 'px-4 py-2 rounded-xl text-white text-xs sm:text-sm font-semibold transition ' +
+          (isDanger ? 'bg-red-600 hover:bg-red-700' : 'bg-blue-600 hover:bg-blue-700');
+        $('confirmIconBox').className = 'w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ' +
+          (isDanger ? 'bg-red-600/15 text-red-600 dark:text-red-400' : 'bg-blue-600/15 text-blue-600 dark:text-blue-400');
+
+        $('confirmModal').classList.remove('hidden');
+
+        function cleanup() {
+          $('confirmModal').classList.add('hidden');
+          proceedBtn.onclick = null;
+          $('confirmCancelBtn').onclick = null;
+        }
+        $('confirmCancelBtn').onclick = cleanup;
+        proceedBtn.onclick = function () {
+          cleanup();
+          onConfirm();
+        };
+      }
+
+      function setConnectionStatus(online, label) {
+        $('connectionDot').className = 'w-2 h-2 rounded-full ' + (online ? 'bg-emerald-500' : 'bg-slate-400');
+        $('connectionText').textContent = label || (online ? 'Connected' : 'Offline');
+      }
+
+      function applyTheme(mode) {
+        if (mode === 'dark') document.documentElement.classList.add('dark');
+        else document.documentElement.classList.remove('dark');
+        localStorage.setItem(STORAGE_KEY_THEME, mode);
+      }
+      applyTheme(localStorage.getItem(STORAGE_KEY_THEME) || 'dark');
+      $('themeToggleBtn').addEventListener('click', function () {
+        applyTheme(document.documentElement.classList.contains('dark') ? 'light' : 'dark');
+      });
+
+      function switchTab(target) {
+        document.querySelectorAll('.tab-btn').forEach(function (b) {
+          b.classList.remove('border-blue-600', 'text-blue-600', 'dark:text-blue-400');
+          b.classList.add('border-transparent', 'text-slate-500', 'dark:text-slate-400');
+        });
+        var activeBtn = document.querySelector('.tab-btn[data-tab="' + target + '"]');
+        if (activeBtn) {
+          activeBtn.classList.add('border-blue-600', 'text-blue-600', 'dark:text-blue-400');
+          activeBtn.classList.remove('border-transparent', 'text-slate-500', 'dark:text-slate-400');
+        }
+        document.querySelectorAll('.tab-panel').forEach(function (p) { p.classList.add('hidden'); });
+        $('tab-' + target).classList.remove('hidden');
+
+        if (target === 'radar') fetchLocations();
+        if (target === 'notifications') fetchNotifications();
+      }
+
+      document.querySelectorAll('.tab-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () { switchTab(btn.getAttribute('data-tab')); });
+      });
+
+      function updatePreview() {
+        $('previewStatusBar').style.background = state.themeColor;
+        $('previewAppHeader').style.background = state.themeColor;
+        $('previewFloatingCall').style.background = state.themeColor;
+        $('previewSplashIcon').style.background = state.themeColor;
+
+        $('previewAppName').textContent = state.appName || 'My Web App';
+        $('previewSplashTitle').textContent = state.appName || 'My Web App';
+        $('previewWebUrl').textContent = state.webUrl || 'https://example.com';
+        $('previewPkgText').textContent = state.packageName || 'com.studio.webtoapk';
+
+        $('previewBottomNav').classList.toggle('hidden', !state.bottomNavEnabled);
+        $('previewFloatingCall').classList.toggle('hidden', !state.floatingCallEnabled);
+        $('previewPullHint').classList.toggle('hidden', !state.pullToRefreshEnabled);
+
+        $('previewKillSwitchOverlay').classList.toggle('hidden', !state.killSwitch);
+        $('previewKillSwitchText').textContent = state.killSwitchMessage;
+
+        var pill = $('killStatusPill');
+        if (state.killSwitch) {
+          pill.textContent = 'Maintenance Active';
+          pill.className = 'px-3 py-1 rounded-full text-xs font-bold bg-red-500/15 text-red-600 dark:text-red-400';
+        } else {
+          pill.textContent = 'App Active';
+          pill.className = 'px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400';
+        }
+
+        if (state.appIcon) {
+          var imgHtml = '<img src="' + state.appIcon + '" alt="Icon" class="w-full h-full object-cover" />';
+          $('previewIconBox').innerHTML = imgHtml;
+          $('previewSplashIcon').innerHTML = imgHtml;
+          $('lockPreviewIcon').innerHTML = imgHtml;
+        } else {
+          $('previewIconBox').innerHTML = '<svg class="w-4 h-4 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>';
+          $('previewSplashIcon').innerHTML = '<svg class="w-8 h-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>';
+          $('lockPreviewIcon').innerHTML = '<svg class="w-2.5 h-2.5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/></svg>';
+        }
+
+        $('lockPreviewAppName').textContent = state.appName || 'My Web App';
+        $('lockPreviewTitle').textContent = $('notifTitleInput').value || 'Notification Title';
+        $('lockPreviewMessage').textContent = $('notifMessageInput').value || 'Notification message body';
+      }
+
+      function applyStateToInputs() {
+        $('appNameInput').value = state.appName;
+        $('packageNameInput').value = state.packageName;
+        $('webUrlInput').value = state.webUrl;
+        $('themeColorPicker').value = state.themeColor;
+        $('themeColorHex').value = state.themeColor;
+        $('splashToggle').checked = state.splashEnabled;
+        $('bottomNavToggle').checked = state.bottomNavEnabled;
+        $('floatingCallToggle').checked = state.floatingCallEnabled;
+        $('pullRefreshToggle').checked = state.pullToRefreshEnabled;
+        $('zoomToggle').checked = state.zoomEnabled;
+        $('killSwitchToggle').checked = state.killSwitch;
+        $('killSwitchMsgInput').value = state.killSwitchMessage;
+        updatePreview();
+      }
+
+      function bindInputs() {
+        $('ghRepoInput').value = localStorage.getItem(STORAGE_KEY_GH_REPO) || '';
+        $('ghTokenInput').value = localStorage.getItem(STORAGE_KEY_GH_PAT) || '';
+        $('ghRepoInput').addEventListener('change', function (e) { localStorage.setItem(STORAGE_KEY_GH_REPO, e.target.value.trim()); });
+        $('ghTokenInput').addEventListener('change', function (e) { localStorage.setItem(STORAGE_KEY_GH_PAT, e.target.value.trim()); });
+
+        $('appNameInput').addEventListener('input', function (e) { state.appName = e.target.value; updatePreview(); });
+        $('packageNameInput').addEventListener('input', function (e) {
+          state.packageName = e.target.value.replace(/-/g, '_').replace(/[^a-zA-Z0-9_.]/g, '').toLowerCase();
+          updatePreview();
+        });
+        $('webUrlInput').addEventListener('input', function (e) { state.webUrl = e.target.value; updatePreview(); });
+
+        function setSourceMode(mode) {
+          state.sourceMode = mode;
+          var isOffline = mode === 'offline';
+          $('urlSourceWrapper').classList.toggle('hidden', isOffline);
+          $('offlineSourceWrapper').classList.toggle('hidden', !isOffline);
+          $('modeUrlBtn').className = 'px-2.5 py-1 rounded-md transition ' + (!isOffline ? 'bg-blue-600 text-white' : 'text-slate-600 dark:text-slate-300');
+          $('modeOfflineBtn').className = 'px-2.5 py-1 rounded-md transition ' + (isOffline ? 'bg-blue-600 text-white' : 'text-slate-600 dark:text-slate-300');
+          if (isOffline) {
+            state.webUrl = 'file:///android_asset/index.html';
+          } else {
+            state.webUrl = $('webUrlInput').value || 'https://example.com';
+          }
+          updatePreview();
+        }
+        $('modeUrlBtn').addEventListener('click', function () { setSourceMode('url'); });
+        $('modeOfflineBtn').addEventListener('click', function () { setSourceMode('offline'); });
+
+        $('offlineHtmlInput').addEventListener('change', function (e) {
+          var file = e.target.files && e.target.files[0];
+          if (!file) return;
+          var reader = new FileReader();
+          reader.onload = function (ev) {
+            state.offlineHtmlContent = String(ev.target.result || '');
+            state.offlineHtmlName = file.name;
+            state.sourceMode = 'offline';
+            state.webUrl = 'file:///android_asset/index.html';
+            $('offlineFileName').textContent = 'Loaded: ' + file.name + ' (' + Math.round(file.size / 1024) + ' KB)';
+            updatePreview();
+            showToast('Offline HTML file ready to pack into APK!');
+          };
+          reader.readAsText(file);
+        });
+
+        $('themeColorPicker').addEventListener('input', function (e) {
+          state.themeColor = e.target.value;
+          $('themeColorHex').value = state.themeColor;
+          updatePreview();
+        });
+        $('themeColorHex').addEventListener('input', function (e) {
+          if (/^#[0-9A-Fa-f]{6}$/.test(e.target.value)) {
+            state.themeColor = e.target.value;
+            $('themeColorPicker').value = state.themeColor;
+            updatePreview();
+          }
+        });
+
+        $('appIconInput').addEventListener('change', function (e) {
+          var file = e.target.files && e.target.files[0];
+          if (!file) return;
+          var reader = new FileReader();
+          reader.onload = function (ev) {
+            var img = new Image();
+            img.onload = function () {
+              var canvas = document.createElement('canvas');
+              canvas.width = 128;
+              canvas.height = 128;
+              var ctx = canvas.getContext('2d');
+              ctx.drawImage(img, 0, 0, 128, 128);
+              state.appIcon = canvas.toDataURL('image/png', 0.9);
+              updatePreview();
+              showToast('App icon loaded into studio preview.');
+            };
+            img.src = ev.target.result;
+          };
+          reader.readAsDataURL(file);
+        });
+
+        $('clearIconBtn').addEventListener('click', function () {
+          state.appIcon = '';
+          $('appIconInput').value = '';
+          updatePreview();
+          showToast('App icon reset to default.');
+        });
+
+        $('splashToggle').addEventListener('change', function (e) { state.splashEnabled = e.target.checked; });
+        $('bottomNavToggle').addEventListener('change', function (e) { state.bottomNavEnabled = e.target.checked; updatePreview(); });
+        $('floatingCallToggle').addEventListener('change', function (e) { state.floatingCallEnabled = e.target.checked; updatePreview(); });
+        $('pullRefreshToggle').addEventListener('change', function (e) { state.pullToRefreshEnabled = e.target.checked; updatePreview(); });
+        $('zoomToggle').addEventListener('change', function (e) { state.zoomEnabled = e.target.checked; });
+        $('killSwitchToggle').addEventListener('change', function (e) { state.killSwitch = e.target.checked; updatePreview(); });
+        $('killSwitchMsgInput').addEventListener('input', function (e) { state.killSwitchMessage = e.target.value; updatePreview(); });
+
+        $('notifTitleInput').addEventListener('input', updatePreview);
+        $('notifMessageInput').addEventListener('input', updatePreview);
+
+        $('testSplashBtn').addEventListener('click', function () {
+          $('previewSplashOverlay').classList.remove('hidden');
+          setTimeout(function () { $('previewSplashOverlay').classList.add('hidden'); }, 1800);
+        });
+
+        $('toggleLiveIframeBtn').addEventListener('click', function () {
+          var frame = $('previewIframe');
+          if (state.iframeLoaded) {
+            frame.classList.add('hidden');
+            frame.src = 'about:blank';
+            state.iframeLoaded = false;
+            this.textContent = 'Test Live URL in Preview';
+          } else {
+            if (state.sourceMode === 'offline' && state.offlineHtmlContent) {
+              frame.removeAttribute('src');
+              frame.srcdoc = state.offlineHtmlContent;
+            } else {
+              frame.removeAttribute('srcdoc');
+              frame.src = state.webUrl;
+            }
+            frame.classList.remove('hidden');
+            state.iframeLoaded = true;
+            this.textContent = 'Close Live URL Preview';
+          }
+        });
+      }
+
+      function apiGet(action) {
+        var sep = state.gasUrl.indexOf('?') === -1 ? '?' : '&';
+        return fetch(state.gasUrl + sep + 'action=' + encodeURIComponent(action) + '&t=' + Date.now())
+          .then(function (r) { return r.json(); });
+      }
+
+      function apiPost(payload) {
+        return fetch(state.gasUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        }).then(function (r) { return r.json(); });
+      }
+
+      function publishConfigPayload() {
+        return apiPost({
+          action: 'publish_config',
+          appName: state.appName,
+          packageName: state.packageName,
+          webUrl: state.webUrl,
+          themeColor: state.themeColor,
+          appIcon: state.appIcon,
+          splashEnabled: state.splashEnabled,
+          bottomNavEnabled: state.bottomNavEnabled,
+          floatingCallEnabled: state.floatingCallEnabled,
+          pullToRefreshEnabled: state.pullToRefreshEnabled,
+          zoomEnabled: state.zoomEnabled,
+          killSwitch: state.killSwitch,
+          killSwitchMessage: state.killSwitchMessage
+        });
+      }
+
+      function syncFromBackend() {
+        setConnectionStatus(false, 'Syncing...');
+        apiGet('get_config').then(function (res) {
+          if (!res.ok) throw new Error(res.error || 'Sync failed');
+          setConnectionStatus(true, 'Connected');
+          var cfg = res.config || {};
+          if (cfg.appName) state.appName = cfg.appName;
+          if (cfg.packageName) state.packageName = cfg.packageName;
+          if (cfg.webUrl) state.webUrl = cfg.webUrl;
+          if (cfg.themeColor) state.themeColor = cfg.themeColor;
+          if (typeof cfg.appIcon === 'string') state.appIcon = cfg.appIcon;
+          state.splashEnabled = Boolean(cfg.splashEnabled);
+          state.bottomNavEnabled = Boolean(cfg.bottomNavEnabled);
+          state.floatingCallEnabled = Boolean(cfg.floatingCallEnabled);
+          state.pullToRefreshEnabled = Boolean(cfg.pullToRefreshEnabled);
+          state.zoomEnabled = Boolean(cfg.zoomEnabled);
+          state.killSwitch = Boolean(cfg.killSwitch);
+          if (cfg.killSwitchMessage) state.killSwitchMessage = cfg.killSwitchMessage;
+
+          if (cfg.configVersion) {
+            state.configVersion = cfg.configVersion;
+            $('configVersionBadge').textContent = 'v' + String(cfg.configVersion).slice(-6);
+          }
+          applyStateToInputs();
+        }).catch(function (err) {
+          setConnectionStatus(false, 'Offline');
+          showToast(err.message, true);
+        });
+      }
+
+      /* Save Configuration (Before Build) */
+      $('saveConfigBtn').addEventListener('click', function () {
+        showConfirmModal(
+          'Save App Configuration?',
+          'This will save "' + state.appName + '" (' + state.webUrl + ') to your backend so Generate APK uses these exact settings instead of demo defaults.',
+          'Save Configuration',
+          false,
+          function () {
+            publishConfigPayload().then(function (res) {
+              if (!res.ok) throw new Error(res.error || 'Save failed');
+              state.configVersion = res.configVersion;
+              $('configVersionBadge').textContent = 'Saved v' + String(res.configVersion).slice(-6);
+              showInlineFeedback('studioFeedbackBox', 'Saved: "' + state.appName + '" configuration stored successfully. Ready to Generate APK.', false);
+              showToast('Configuration saved!');
+            }).catch(function (err) {
+              showInlineFeedback('studioFeedbackBox', 'Error: ' + err.message, true);
+              showToast(err.message, true);
+            });
+          }
+        );
+      });
+
+      /* Publish Live Update (No-Rebuild) */
+      $('publishUpdateBtn').addEventListener('click', function () {
+        showConfirmModal(
+          'Publish Live Update?',
+          'This will immediately push your updated URL, theme, and UI settings to all existing installed APK users without rebuilding.',
+          'Publish Update',
+          false,
+          function () {
+            publishConfigPayload().then(function (res) {
+              if (!res.ok) throw new Error(res.error || 'Publish failed');
+              state.configVersion = res.configVersion;
+              $('configVersionBadge').textContent = 'Live v' + String(res.configVersion).slice(-6);
+              showInlineFeedback('studioFeedbackBox', 'Published: Live update pushed to all active APK users (v' + String(res.configVersion).slice(-6) + ').', false);
+              showToast('Live update published to all users!');
+            }).catch(function (err) {
+              showInlineFeedback('studioFeedbackBox', 'Error: ' + err.message, true);
+              showToast(err.message, true);
+            });
+          }
+        );
+      });
+
+      /* Reset Studio */
+      $('resetStudioBtn').addEventListener('click', function () {
+        showConfirmModal(
+          'Reset Studio Configuration?',
+          'This will reset all fields in the studio back to their default values. Saved live configurations on the server will remain unchanged until you click Save.',
+          'Reset Fields',
+          true,
+          function () {
+            Object.assign(state, DEFAULT_STATE);
+            $('appIconInput').value = '';
+            applyStateToInputs();
+            showInlineFeedback('studioFeedbackBox', 'Studio fields reset to default values.', false);
+            showToast('Studio fields reset.');
+          }
+        );
+      });
+
+      /* Kill Switch Tab Actions */
+      $('applyKillSwitchBtn').addEventListener('click', function () {
+        var actionWord = state.killSwitch ? 'LOCK' : 'UNLOCK';
+        showConfirmModal(
+          actionWord + ' All Live Apps?',
+          state.killSwitch
+            ? 'All active APK and web users will immediately see the maintenance lock screen.'
+            : 'All active APK and web users will immediately regain full access to the app.',
+          state.killSwitch ? 'Activate Kill Switch' : 'Restore App Access',
+          state.killSwitch,
+          function () {
+            publishConfigPayload().then(function (res) {
+              if (!res.ok) throw new Error(res.error || 'Update failed');
+              state.configVersion = res.configVersion;
+              $('configVersionBadge').textContent = 'v' + String(res.configVersion).slice(-6);
+              var msg = state.killSwitch ? 'Kill Switch activated across all live apps.' : 'Kill Switch disabled. App access restored.';
+              showInlineFeedback('killFeedbackBox', 'Success: ' + msg, false);
+              showToast(msg);
+            }).catch(function (err) {
+              showInlineFeedback('killFeedbackBox', 'Error: ' + err.message, true);
+              showToast(err.message, true);
+            });
+          }
+        );
+      });
+
+      $('previewKillTabBtn').addEventListener('click', function () {
+        switchTab('create');
+        updatePreview();
+      });
+
+      /* Location Radar */
+      function renderLocationsTable() {
+        var tbody = $('radarTableBody');
+        var q = ($('radarSearchInput').value || '').toLowerCase();
+        var filtered = state.locations.filter(function (loc) {
+          return loc.userId.toLowerCase().indexOf(q) !== -1 || loc.deviceInfo.toLowerCase().indexOf(q) !== -1;
+        });
+
+        $('radarTotalCount').textContent = String(state.locations.length);
+        var fiveMinAgo = Date.now() - 5 * 60 * 1000;
+        var activeCount = state.locations.filter(function (l) {
+          return new Date(l.updatedAt || l.timestamp).getTime() >= fiveMinAgo;
+        }).length;
+        $('radarActiveCount').textContent = String(activeCount);
+        $('radarLastSync').textContent = new Date().toLocaleTimeString();
+
+        if (filtered.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="6" class="px-4 py-8 text-center text-sm text-slate-500">No tracked user locations found.</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = filtered.map(function (loc) {
+          var mapsHref = loc.mapsLink || ('https://www.google.com/maps?q=' + loc.lat + ',' + loc.lng);
+          var seen = new Date(loc.updatedAt || loc.timestamp).toLocaleString();
+          return [
+            '<tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40">',
+            '  <td class="px-4 py-3 font-mono text-xs font-semibold">' + escapeHtml(loc.userId) + '</td>',
+            '  <td class="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">' + escapeHtml(loc.deviceInfo) + '</td>',
+            '  <td class="px-4 py-3 font-mono text-xs">' + loc.lat + ', ' + loc.lng + '</td>',
+            '  <td class="px-4 py-3 text-xs">' + Math.round(loc.accuracy || 0) + ' m</td>',
+            '  <td class="px-4 py-3 text-xs text-slate-500">' + escapeHtml(seen) + '</td>',
+            '  <td class="px-4 py-3 text-right">',
+            '    <a href="' + escapeHtml(mapsHref) + '" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">Open in Google Maps</a>',
+            '  </td>',
+            '</tr>'
+          ].join('');
+        }).join('');
+      }
+
+      function fetchLocations() {
+        apiGet('get_locations').then(function (res) {
+          if (!res.ok) throw new Error(res.error || 'Failed to fetch locations');
+          state.locations = res.locations || [];
+          renderLocationsTable();
+        }).catch(function (err) {
+          showToast(err.message, true);
+        });
+      }
+
+      $('refreshRadarBtn').addEventListener('click', fetchLocations);
+      $('radarSearchInput').addEventListener('input', renderLocationsTable);
+
+      $('testLocationPingBtn').addEventListener('click', function () {
+        apiPost({
+          action: 'update_location',
+          userId: 'usr_test_admin',
+          deviceInfo: 'Admin Studio Test Device',
+          lat: 25.5941,
+          lng: 85.1376,
+          accuracy: 12,
+          timestamp: new Date().toISOString()
+        }).then(function (res) {
+          if (!res.ok) throw new Error(res.error || 'Test ping failed');
+          showToast('Test GPS ping recorded successfully.');
+          fetchLocations();
+        }).catch(function (err) {
+          showToast(err.message, true);
+        });
+      });
+
+      $('clearRadarBtn').addEventListener('click', function () {
+        showConfirmModal(
+          'Clear All Location Records?',
+          'This will permanently remove all tracked user GPS records from your Google Sheet.',
+          'Clear Radar',
+          true,
+          function () {
+            apiPost({ action: 'clear_locations' }).then(function (res) {
+              if (!res.ok) throw new Error(res.error || 'Clear failed');
+              state.locations = [];
+              renderLocationsTable();
+              showToast('All location radar records cleared.');
+            }).catch(function (err) {
+              showToast(err.message, true);
+            });
+          }
+        );
+      });
+
+      setInterval(function () {
+        var radarVisible = !$('tab-radar').classList.contains('hidden');
+        if (radarVisible && $('autoRefreshRadarToggle').checked) fetchLocations();
+      }, 15000);
+
+      /* Push Broadcasts */
+      function fetchNotifications() {
+        apiGet('get_notifications').then(function (res) {
+          if (!res.ok) throw new Error(res.error || 'Failed to load notifications');
+          state.notifications = res.notifications || [];
+          var container = $('notifHistoryList');
+          if (state.notifications.length === 0) {
+            container.innerHTML = '<div class="text-xs text-slate-500">No broadcasts sent yet.</div>';
+            return;
+          }
+          container.innerHTML = state.notifications.map(function (n) {
+            return [
+              '<div class="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50">',
+              '  <div class="flex items-center justify-between gap-2">',
+              '    <span class="font-semibold text-slate-900 dark:text-slate-100">' + escapeHtml(n.title) + '</span>',
+              '    <span class="text-[11px] text-slate-400">' + escapeHtml(new Date(n.createdAt).toLocaleString()) + '</span>',
+              '  </div>',
+              '  <p class="text-xs text-slate-600 dark:text-slate-300 mt-1">' + escapeHtml(n.message) + '</p>',
+              (n.targetUrl ? '<div class="text-[11px] font-mono text-blue-500 mt-1 truncate">' + escapeHtml(n.targetUrl) + '</div>' : ''),
+              '</div>'
+            ].join('');
+          }).join('');
+        }).catch(function (err) {
+          showToast(err.message, true);
+        });
+      }
+
+      $('refreshNotifsBtn').addEventListener('click', fetchNotifications);
+      $('sendBroadcastBtn').addEventListener('click', function () {
+        var title = $('notifTitleInput').value.trim();
+        var message = $('notifMessageInput').value.trim();
+        var targetUrl = $('notifTargetUrlInput').value.trim();
+        if (!title || !message) {
+          showToast('Notification title and message are required.', true);
+          return;
+        }
+        showConfirmModal(
+          'Send Push Notification Broadcast?',
+          'This notification ("' + title + '") will be dispatched to all active APK and web users.',
+          'Send Broadcast',
+          false,
+          function () {
+            apiPost({
+              action: 'send_notification',
+              title: title,
+              message: message,
+              targetUrl: targetUrl
+            }).then(function (res) {
+              if (!res.ok) throw new Error(res.error || 'Broadcast failed');
+              showInlineFeedback('notifFeedbackBox', 'Success: Notification broadcast queued for all active users.', false);
+              showToast('Notification broadcast sent successfully!');
+              fetchNotifications();
+            }).catch(function (err) {
+              showInlineFeedback('notifFeedbackBox', 'Error: ' + err.message, true);
+              showToast(err.message, true);
+            });
+          }
+        );
+      });
+
+      /* GitHub APK Builder */
+      function normalizeRepoInput(raw) {
+        var val = (raw || '').trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/^\/+|\/+$/g, '');
+        var parts = val.split('/').filter(Boolean);
+        if (parts.length >= 2 && !/\s/.test(parts[0]) && !/\s/.test(parts[1])) {
+          return parts[0] + '/' + parts[1];
+        }
+        return '';
+      }
+
+      function fetchLatestBuildStatus() {
+        var repo = normalizeRepoInput($('ghRepoInput').value);
+        var token = $('ghTokenInput').value.trim();
+        if (!repo || !token) {
+          showToast('Enter a valid GitHub repository (username/repo) and Token.', true);
+          return;
+        }
+        fetch('https://api.github.com/repos/' + repo + '/actions/runs?per_page=1', {
+          headers: { 'Accept': 'application/vnd.github+json', 'Authorization': 'Bearer ' + token }
+        }).then(function (r) { return r.json(); }).then(function (data) {
+          var run = data.workflow_runs && data.workflow_runs[0];
+          if (!run) {
+            showToast('No APK builds found yet for ' + repo, true);
+            return;
+          }
+          $('ghBuildStatusBox').classList.remove('hidden');
+          $('ghActionsLink').href = run.html_url || ('https://github.com/' + repo + '/actions');
+          if (run.status === 'completed' && run.conclusion === 'success') {
+            $('ghBuildStatusTitle').textContent = 'APK Ready! Build Completed Successfully';
+            $('ghBuildStatusDesc').textContent = 'Click Open & Download APK, scroll down to Artifacts, and download android-release-apk.';
+            showToast('APK build completed successfully!');
+          } else if (run.status === 'completed') {
+            $('ghBuildStatusTitle').textContent = 'Build Finished: ' + (run.conclusion || 'failed');
+            $('ghBuildStatusDesc').textContent = 'Open GitHub Actions to inspect the build logs.';
+          } else {
+            $('ghBuildStatusTitle').textContent = 'Build Status: ' + run.status.replace('_', ' ');
+            $('ghBuildStatusDesc').textContent = 'Compiling Android APK in the cloud. Click Build Status again in 30-60 seconds.';
+          }
+        }).catch(function (err) {
+          showToast(err.message, true);
+        });
+      }
+
+      $('checkGhStatusBtn').addEventListener('click', fetchLatestBuildStatus);
+
+      $('triggerGhBuildBtn').addEventListener('click', function () {
+        var repo = normalizeRepoInput($('ghRepoInput').value);
+        var token = $('ghTokenInput').value.trim();
+        if (!repo) {
+          showToast('Invalid repository format! Use username/repo-name.', true);
+          return;
+        }
+        $('ghRepoInput').value = repo;
+        localStorage.setItem(STORAGE_KEY_GH_REPO, repo);
+        if (!token) {
+          showToast('Enter your GitHub Personal Access Token.', true);
+          return;
+        }
+
+        showConfirmModal(
+          'Generate Android APK?',
+          'This will save your current settings ("' + state.appName + '" -> ' + state.webUrl + ') and start compiling a signed release APK on GitHub Actions.',
+          'Generate APK',
+          false,
+          function () {
+            if (state.sourceMode === 'offline' && !state.offlineHtmlContent) {
+              showToast('Please upload an HTML file first for Offline HTML mode.', true);
+              return;
+            }
+
+            function uploadOfflineAssetIfNeeded() {
+              if (state.sourceMode !== 'offline' || !state.offlineHtmlContent) {
+                return Promise.resolve();
+              }
+              showInlineFeedback('studioFeedbackBox', 'Uploading offline HTML game/app into APK assets...', false);
+              var apiPath = 'https://api.github.com/repos/' + repo + '/contents/app/src/main/assets/index.html';
+              var b64Content = btoa(unescape(encodeURIComponent(state.offlineHtmlContent)));
+              return fetch(apiPath, {
+                headers: { 'Accept': 'application/vnd.github+json', 'Authorization': 'Bearer ' + token }
+              }).then(function (r) {
+                return r.ok ? r.json() : null;
+              }).then(function (existing) {
+                var bodyObj = { message: 'Update offline app/src/main/assets/index.html', content: b64Content, branch: 'main' };
+                if (existing && existing.sha) bodyObj.sha = existing.sha;
+                return fetch(apiPath, {
+                  method: 'PUT',
+                  headers: { 'Accept': 'application/vnd.github+json', 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' },
+                  body: JSON.stringify(bodyObj)
+                });
+              }).then(function (putRes) {
+                if (!putRes.ok) return putRes.json().then(function (d) { throw new Error(d.message || 'Failed to upload offline HTML asset'); });
+              });
+            }
+
+            showInlineFeedback('studioFeedbackBox', 'Step 1/2: Saving configuration to backend...', false);
+            publishConfigPayload().then(function (saveRes) {
+              if (!saveRes.ok) throw new Error(saveRes.error || 'Failed to save configuration');
+              state.configVersion = saveRes.configVersion;
+              $('configVersionBadge').textContent = 'Saved v' + String(saveRes.configVersion).slice(-6);
+              return uploadOfflineAssetIfNeeded();
+            }).then(function () {
+              showInlineFeedback('studioFeedbackBox', 'Step 2/2: Dispatching APK build to GitHub Actions...', false);
+              return fetch('https://api.github.com/repos/' + repo + '/actions/workflows/build-apk.yml/dispatches', {
+                method: 'POST',
+                headers: {
+                  'Accept': 'application/vnd.github+json',
+                  'Authorization': 'Bearer ' + token,
+                  'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                  ref: 'main',
+                  inputs: {
+                    app_name: state.appName,
+                    package_name: state.packageName,
+                    web_url: state.webUrl,
+                    gas_api_url: state.gasUrl,
+                    theme_color: state.themeColor,
+                    splash_enabled: String(state.splashEnabled),
+                    bottom_nav_enabled: String(state.bottomNavEnabled),
+                    floating_call_enabled: String(state.floatingCallEnabled),
+                    pull_to_refresh_enabled: String(state.pullToRefreshEnabled),
+                    zoom_enabled: String(state.zoomEnabled)
+                  }
+                })
+              }).then(function (res) {
+                if (res.status === 204) {
+                  $('ghActionsLink').href = 'https://github.com/' + repo + '/actions';
+                  $('ghBuildStatusTitle').textContent = 'Build Queued on GitHub Actions';
+                  $('ghBuildStatusDesc').textContent = 'Settings saved & build started. Click Build Status after 1-2 minutes.';
+                  $('ghBuildStatusBox').classList.remove('hidden');
+                  showInlineFeedback('studioFeedbackBox', 'Success: Settings saved and APK build started in the cloud.', false);
+                  showToast('APK build started successfully!');
+                } else {
+                  return res.json().then(function (d) { throw new Error(d.message || 'Dispatch failed'); });
+                }
+              });
+            }).catch(function (err) {
+                showInlineFeedback('studioFeedbackBox', 'Error: ' + err.message, true);
+                showToast(err.message, true);
+              });
+          }
+        );
+      });
+
+      /* Setup & Advanced Developer Code */
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function buildGeneratedFiles() {
+        return [
+          {
+            filename: 'github-workflow-inputs.json',
+            desc: 'Workflow inputs payload for .github/workflows/build-apk.yml',
+            code: JSON.stringify({
+              app_name: state.appName,
+              package_name: state.packageName,
+              web_url: state.webUrl,
+              gas_api_url: state.gasUrl,
+              theme_color: state.themeColor,
+              splash_enabled: String(state.splashEnabled),
+              bottom_nav_enabled: String(state.bottomNavEnabled),
+              floating_call_enabled: String(state.floatingCallEnabled),
+              pull_to_refresh_enabled: String(state.pullToRefreshEnabled),
+              zoom_enabled: String(state.zoomEnabled)
+            }, null, 2)
+          }
+        ];
+      }
+
+      function renderCodeBlocks() {
+        var files = buildGeneratedFiles();
+        $('codeBlocksContainer').innerHTML = files.map(function (f, idx) {
+          return [
+            '<div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">',
+            '  <div class="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">',
+            '    <div><div class="text-sm font-bold font-mono">' + escapeHtml(f.filename) + '</div><div class="text-xs text-slate-500">' + escapeHtml(f.desc) + '</div></div>',
+            '    <button data-copy-idx="' + idx + '" type="button" class="copy-code-btn px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">Copy</button>',
+            '  </div>',
+            '  <pre class="p-4 text-xs font-mono overflow-x-auto bg-slate-950 text-slate-100 leading-relaxed"><code>' + escapeHtml(f.code) + '</code></pre>',
+            '</div>'
+          ].join('');
+        }).join('');
+
+        document.querySelectorAll('.copy-code-btn').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var idx = Number(btn.getAttribute('data-copy-idx'));
+            navigator.clipboard.writeText(files[idx].code).then(function () {
+              btn.textContent = 'Copied';
+              setTimeout(function () { btn.textContent = 'Copy'; }, 1800);
+            });
+          });
+        });
+      }
+
+      $('toggleAdvancedCodeBtn').addEventListener('click', function () {
+        var wrap = $('advancedCodeWrapper');
+        var chev = $('advCodeChevron');
+        var isHidden = wrap.classList.contains('hidden');
+        wrap.classList.toggle('hidden', !isHidden);
+        chev.style.transform = isHidden ? 'rotate(180deg)' : '';
+        if (isHidden) renderCodeBlocks();
+      });
+
+      $('copyWorkflowJsonBtn').addEventListener('click', function () {
+        navigator.clipboard.writeText(buildGeneratedFiles()[0].code).then(function () {
+          showToast('Workflow inputs JSON copied.');
+        });
+      });
+
+      $('downloadGhZipBtn').addEventListener('click', function () {
+        showToast('Use the provided github-files-flat.zip from your studio bundle for GitHub upload.');
+      });
+
+      bindInputs();
+      updatePreview();
+      syncFromBackend();
+    })();
+  </script>
+</body>
+</html>
