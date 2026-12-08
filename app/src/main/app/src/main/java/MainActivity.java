@@ -97,7 +97,7 @@ public class MainActivity extends AppCompatActivity {
         @Override
         public void run() {
             pollServerUpdates();
-            syncHandler.postDelayed(this, 20000);
+            syncHandler.postDelayed(this, 60000);
         }
     };
     private boolean activeZoomEnabled = DEFAULT_ZOOM_ENABLED;
@@ -137,9 +137,10 @@ public class MainActivity extends AppCompatActivity {
         if (launchTarget != null && !launchTarget.isEmpty()) {
             loadZeroCacheUrl(launchTarget);
         } else {
+            loadZeroCacheUrl(activeWebUrl);
             fetchRemoteConfigAndLoad();
         }
-        syncHandler.postDelayed(autoSyncRunnable, 20000);
+        syncHandler.postDelayed(autoSyncRunnable, 60000);
     }
 
     @Override
@@ -300,9 +301,8 @@ public class MainActivity extends AppCompatActivity {
         settings.setAllowContentAccess(true);
 
         applyZoomSettings(activeZoomEnabled);
-        settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
-        webView.clearCache(true);
-        webView.clearHistory();
+        settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+        webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
 
         CookieManager cookieManager = CookieManager.getInstance();
         cookieManager.setAcceptCookie(true);
@@ -444,6 +444,7 @@ public class MainActivity extends AppCompatActivity {
             + "window.WEB_TO_APK_CONFIG={apiUrl:'" + safeApi + "',pollIntervalMs:15000,locationIntervalMs:25000};"
             + "var s=document.createElement('script');"
             + "s.textContent=atob('" + b64Script + "');"
+            + "if(window.AndroidBridge&&typeof window.AndroidBridge.showNotification==='function'){var NativeNotif=function(t,o){window.AndroidBridge.showNotification(String(t||'New Message'),String((o&&o.body)||''),window.location.href);};NativeNotif.permission='granted';NativeNotif.requestPermission=function(cb){if(cb)cb('granted');return Promise.resolve('granted');};window.Notification=NativeNotif;}"
             + "document.head.appendChild(s);"
             + "})();";
         view.evaluateJavascript(loader, null);
@@ -509,15 +510,15 @@ public class MainActivity extends AppCompatActivity {
                                 killSwitchOverlay.setVisibility(View.VISIBLE);
                             } else {
                                 killSwitchOverlay.setVisibility(View.GONE);
-                                loadZeroCacheUrl(activeWebUrl);
+                                if (!remoteUrl.isEmpty() && !remoteUrl.equals(BASE_WEB_URL) && !isTamperedOrInvalidUrl(remoteUrl)) {
+                                    loadZeroCacheUrl(activeWebUrl);
+                                }
                             }
                         });
                         return;
                     }
                 }
             } catch (Exception ignored) {}
-
-            runOnUiThread(() -> loadZeroCacheUrl(activeWebUrl));
         });
     }
 
@@ -553,10 +554,12 @@ public class MainActivity extends AppCompatActivity {
             webView.loadUrl("https://appassets.androidplatform.net/assets/" + assetSub);
             return;
         }
-        String sep = rawUrl.contains("?") ? "&" : "?";
-        String timestamped = rawUrl + sep + "v=" + System.currentTimeMillis();
-        webView.clearCache(true);
-        webView.loadUrl(timestamped);
+        String target = rawUrl;
+        if (activeConfigVersion > 0) {
+            String sep = rawUrl.contains("?") ? "&" : "?";
+            target = rawUrl + sep + "v=" + activeConfigVersion;
+        }
+        webView.loadUrl(target);
     }
 
     private void pollServerUpdates() {
@@ -676,12 +679,7 @@ public class MainActivity extends AppCompatActivity {
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == PERMISSION_REQUEST_CODE && webView != null) {
-            for (int res : grantResults) {
-                if (res == PackageManager.PERMISSION_GRANTED) {
-                    webView.reload();
-                    break;
-                }
-            }
+            // Permissions granted; WebView media/GPS APIs can use them immediately without full reload.
         }
     }
 
