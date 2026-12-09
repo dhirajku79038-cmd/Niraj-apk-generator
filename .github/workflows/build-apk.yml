@@ -42,9 +42,13 @@ on:
       pull_to_refresh_enabled:
         description: 'Enable Pull-to-Refresh (true/false)'
         required: false
-        default: 'true'
+        default: 'false'
       zoom_enabled:
         description: 'Allow Pinch-to-Zoom (true/false)'
+        required: false
+        default: 'false'
+      offline_mode_enabled:
+        description: 'Enable Offline Cache Fallback (true/false)'
         required: false
         default: 'false'
       google_services_b64:
@@ -206,6 +210,7 @@ jobs:
           FLOATING_CALL_ENABLED: ${{ github.event.inputs.floating_call_enabled }}
           PULL_TO_REFRESH_ENABLED: ${{ github.event.inputs.pull_to_refresh_enabled }}
           ZOOM_ENABLED: ${{ github.event.inputs.zoom_enabled }}
+          OFFLINE_MODE_ENABLED: ${{ github.event.inputs.offline_mode_enabled }}
         run: |
           python3 - << 'EOF'
           import os, shutil
@@ -248,6 +253,7 @@ jobs:
               "__FLOATING_CALL_ENABLED__": os.environ['FLOATING_CALL_ENABLED'].strip().lower(),
               "__PULL_TO_REFRESH_ENABLED__": os.environ['PULL_TO_REFRESH_ENABLED'].strip().lower(),
               "__ZOOM_ENABLED__": os.environ['ZOOM_ENABLED'].strip().lower(),
+              "__OFFLINE_MODE_ENABLED__": os.environ.get('OFFLINE_MODE_ENABLED', 'false').strip().lower() or 'false',
           }
 
           if os.path.exists("app/build.gradle"):
