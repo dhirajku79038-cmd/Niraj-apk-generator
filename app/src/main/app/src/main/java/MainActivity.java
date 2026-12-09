@@ -13,7 +13,12 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.net.Uri;
+import android.provider.Settings;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
@@ -75,6 +80,7 @@ public class MainActivity extends AppCompatActivity {
     private static final boolean DEFAULT_FLOATING_CALL_ENABLED = __FLOATING_CALL_ENABLED__;
     private static final boolean DEFAULT_PULL_TO_REFRESH_ENABLED = __PULL_TO_REFRESH_ENABLED__;
     private static final boolean DEFAULT_ZOOM_ENABLED = __ZOOM_ENABLED__;
+    private static final boolean DEFAULT_OFFLINE_MODE_ENABLED = __OFFLINE_MODE_ENABLED__;
 
     private static final int PERMISSION_REQUEST_CODE = 1001;
     private static final String NOTIF_CHANNEL_ID = "webtoapk_broadcast_channel";
@@ -86,6 +92,9 @@ public class MainActivity extends AppCompatActivity {
     private FrameLayout splashOverlay;
     private LinearLayout killSwitchOverlay;
     private TextView killSwitchMessageView;
+    private FrameLayout noInternetOverlay;
+    private TextView noInternetMessageView;
+    private ConnectivityManager.NetworkCallback networkCallback;
 
     private ValueCallback<Uri[]> filePathCallback;
     private ActivityResultLauncher<Intent> fileChooserLauncher;
@@ -104,6 +113,7 @@ public class MainActivity extends AppCompatActivity {
         }
     };
     private boolean activeZoomEnabled = DEFAULT_ZOOM_ENABLED;
+    private boolean activeOfflineModeEnabled = DEFAULT_OFFLINE_MODE_ENABLED;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -144,6 +154,7 @@ public class MainActivity extends AppCompatActivity {
             loadZeroCacheUrl(activeWebUrl);
             fetchRemoteConfigAndLoad();
         }
+        registerNetworkMonitor();
         syncHandler.postDelayed(autoSyncRunnable, 60000);
     }
 
@@ -268,6 +279,95 @@ public class MainActivity extends AppCompatActivity {
         killSwitchOverlay.addView(retryBtn);
 
         root.addView(killSwitchOverlay);
+
+        noInternetOverlay = new FrameLayout(this);
+        noInternetOverlay.setBackgroundColor(Color.parseColor("#CC0F172A"));
+        noInternetOverlay.setClickable(true);
+        noInternetOverlay.setFocusable(true);
+        noInternetOverlay.setVisibility(View.GONE);
+        noInternetOverlay.setPadding(48, 48, 48, 48);
+
+        LinearLayout niCard = new LinearLayout(this);
+        niCard.setOrientation(LinearLayout.VERTICAL);
+        niCard.setGravity(Gravity.CENTER_HORIZONTAL);
+        niCard.setPadding(48, 52, 48, 48);
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setColor(Color.parseColor("#1E293B"));
+        cardBg.setCornerRadius(36f);
+        cardBg.setStroke(2, Color.parseColor("#334155"));
+        niCard.setBackground(cardBg);
+
+        TextView niBadge = new TextView(this);
+        niBadge.setText("OFFLINE");
+        niBadge.setTextColor(Color.parseColor("#FCA5A5"));
+        niBadge.setTextSize(11);
+        niBadge.setPadding(24, 8, 24, 8);
+        GradientDrawable badgeBg = new GradientDrawable();
+        badgeBg.setColor(Color.parseColor("#450A0A"));
+        badgeBg.setCornerRadius(999f);
+        niBadge.setBackground(badgeBg);
+        niCard.addView(niBadge);
+
+        TextView niTitle = new TextView(this);
+        niTitle.setText("No Internet Connection");
+        niTitle.setTextColor(Color.WHITE);
+        niTitle.setTextSize(19);
+        niTitle.setGravity(Gravity.CENTER);
+        niTitle.setPadding(0, 24, 0, 12);
+        niCard.addView(niTitle);
+
+        noInternetMessageView = new TextView(this);
+        noInternetMessageView.setText("Please check your Wi-Fi or mobile data connection and try again.");
+        noInternetMessageView.setTextColor(Color.parseColor("#CBD5E1"));
+        noInternetMessageView.setTextSize(14);
+        noInternetMessageView.setGravity(Gravity.CENTER);
+        noInternetMessageView.setPadding(0, 0, 0, 36);
+        niCard.addView(noInternetMessageView);
+
+        LinearLayout niBtnRow = new LinearLayout(this);
+        niBtnRow.setOrientation(LinearLayout.HORIZONTAL);
+        niBtnRow.setGravity(Gravity.CENTER);
+
+        Button niSettingsBtn = new Button(this);
+        niSettingsBtn.setText("Wi-Fi Settings");
+        niSettingsBtn.setTextColor(Color.parseColor("#E2E8F0"));
+        niSettingsBtn.setAllCaps(false);
+        niSettingsBtn.setPadding(28, 16, 28, 16);
+        applyRoundedTint(niSettingsBtn, "#334155", 20f);
+        LinearLayout.LayoutParams sParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
+        sParams.setMargins(0, 0, 12, 0);
+        niSettingsBtn.setLayoutParams(sParams);
+        niSettingsBtn.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS));
+            } catch (Exception ignored) {
+                try { startActivity(new Intent(Settings.ACTION_WIRELESS_SETTINGS)); } catch (Exception ignored2) {}
+            }
+        });
+        niBtnRow.addView(niSettingsBtn);
+
+        Button niRetryBtn = new Button(this);
+        niRetryBtn.setText("Retry");
+        niRetryBtn.setTextColor(Color.WHITE);
+        niRetryBtn.setAllCaps(false);
+        niRetryBtn.setPadding(28, 16, 28, 16);
+        applyRoundedTint(niRetryBtn, activeThemeColor, 20f);
+        LinearLayout.LayoutParams rParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
+        rParams.setMargins(12, 0, 0, 0);
+        niRetryBtn.setLayoutParams(rParams);
+        niRetryBtn.setOnClickListener(v -> retryConnectionAndLoad());
+        niBtnRow.addView(niRetryBtn);
+
+        niCard.addView(niBtnRow);
+
+        FrameLayout.LayoutParams cardParams = new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        cardParams.gravity = Gravity.CENTER;
+        noInternetOverlay.addView(niCard, cardParams);
+        root.addView(noInternetOverlay);
+
         setContentView(root);
     }
 
@@ -383,14 +483,29 @@ public class MainActivity extends AppCompatActivity {
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 super.onReceivedError(view, request, error);
                 if (request != null && request.isForMainFrame()) {
-                    showMaintenanceScreen("App is under maintenance. Please wait a few moments.");
+                    view.stopLoading();
+                    view.loadUrl("about:blank");
+                    if (!isNetworkAvailable()) {
+                        if (activeOfflineModeEnabled) {
+                            showNoInternetPopup("No cached data available offline. Please connect to the internet and try again.");
+                        } else {
+                            showNoInternetPopup("Please check your Wi-Fi or mobile data connection and try again.");
+                        }
+                    } else {
+                        int code = error != null ? error.getErrorCode() : 0;
+                        if (code == WebViewClient.ERROR_HOST_LOOKUP || code == WebViewClient.ERROR_CONNECT || code == WebViewClient.ERROR_TIMEOUT) {
+                            showNoInternetPopup("Unable to reach server. Please check your internet connection.");
+                        } else {
+                            showMaintenanceScreen("App is under maintenance. Please wait a few moments.");
+                        }
+                    }
                 }
             }
 
             @Override
             public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse errorResponse) {
                 super.onReceivedHttpError(view, request, errorResponse);
-                if (request != null && request.isForMainFrame() && errorResponse != null && errorResponse.getStatusCode() >= 400) {
+                if (request != null && request.isForMainFrame() && errorResponse != null && errorResponse.getStatusCode() >= 500) {
                     showMaintenanceScreen("App is under maintenance. Please wait a few moments.");
                 }
             }
@@ -501,8 +616,10 @@ public class MainActivity extends AppCompatActivity {
                         boolean floatingCall = cfg.optBoolean("floatingCallEnabled", DEFAULT_FLOATING_CALL_ENABLED);
                         boolean pullRefresh = cfg.optBoolean("pullToRefreshEnabled", DEFAULT_PULL_TO_REFRESH_ENABLED);
                         boolean zoomEnabled = cfg.optBoolean("zoomEnabled", DEFAULT_ZOOM_ENABLED);
+                        boolean offlineMode = cfg.optBoolean("offlineModeEnabled", DEFAULT_OFFLINE_MODE_ENABLED);
 
                         runOnUiThread(() -> {
+                            activeOfflineModeEnabled = offlineMode;
                             bottomNavBar.setVisibility(bottomNav ? View.VISIBLE : View.GONE);
                             floatingCallBtn.setVisibility(floatingCall ? View.VISIBLE : View.GONE);
                             applyRoundedTint(floatingCallBtn, activeThemeColor, 999f);
@@ -545,6 +662,112 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
+    private boolean isNetworkAvailable() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return false;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                Network net = cm.getActiveNetwork();
+                if (net == null) return false;
+                NetworkCapabilities caps = cm.getNetworkCapabilities(net);
+                return caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+            } else {
+                android.net.NetworkInfo info = cm.getActiveNetworkInfo();
+                return info != null && info.isConnected();
+            }
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private boolean isLocalAssetUrl(String url) {
+        return url != null && (url.startsWith("file:///android_asset/") || url.startsWith("https://appassets.androidplatform.net/"));
+    }
+
+    private void showNoInternetPopup(String msg) {
+        runOnUiThread(() -> {
+            if (splashOverlay != null) splashOverlay.setVisibility(View.GONE);
+            if (noInternetMessageView != null && msg != null && !msg.isEmpty()) {
+                noInternetMessageView.setText(msg);
+            }
+            if (noInternetOverlay != null) {
+                noInternetOverlay.setVisibility(View.VISIBLE);
+            }
+        });
+    }
+
+    private void hideNoInternetPopup() {
+        runOnUiThread(() -> {
+            if (noInternetOverlay != null) {
+                noInternetOverlay.setVisibility(View.GONE);
+            }
+        });
+    }
+
+    private void retryConnectionAndLoad() {
+        if (isNetworkAvailable()) {
+            hideNoInternetPopup();
+            if (webView != null) {
+                webView.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT);
+            }
+            loadZeroCacheUrl(activeWebUrl);
+            fetchRemoteConfigAndLoad();
+        } else if (isLocalAssetUrl(activeWebUrl)) {
+            hideNoInternetPopup();
+            loadZeroCacheUrl(activeWebUrl);
+        } else if (activeOfflineModeEnabled) {
+            hideNoInternetPopup();
+            if (webView != null) {
+                webView.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ONLY);
+            }
+            loadZeroCacheUrl(activeWebUrl);
+        } else {
+            Toast.makeText(this, "Still offline. Please check your connection.", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void registerNetworkMonitor() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return;
+            networkCallback = new ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onAvailable(Network network) {
+                    runOnUiThread(() -> {
+                        if (webView != null) {
+                            webView.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT);
+                        }
+                        if (noInternetOverlay != null && noInternetOverlay.getVisibility() == View.VISIBLE) {
+                            noInternetOverlay.setVisibility(View.GONE);
+                            loadZeroCacheUrl(activeWebUrl);
+                            fetchRemoteConfigAndLoad();
+                        }
+                    });
+                }
+
+                @Override
+                public void onLost(Network network) {
+                    syncHandler.postDelayed(() -> {
+                        if (!isNetworkAvailable() && !isLocalAssetUrl(activeWebUrl)) {
+                            if (activeOfflineModeEnabled) {
+                                if (webView != null) {
+                                    webView.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ONLY);
+                                }
+                                Toast.makeText(MainActivity.this, "Offline mode: loading cached data", Toast.LENGTH_SHORT).show();
+                            } else {
+                                showNoInternetPopup("Please check your Wi-Fi or mobile data connection and try again.");
+                            }
+                        }
+                    }, 500);
+                }
+            };
+            NetworkRequest req = new NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build();
+            cm.registerNetworkCallback(req, networkCallback);
+        } catch (Exception ignored) {}
+    }
+
     private void loadZeroCacheUrl(String rawUrl) {
         if (isTamperedOrInvalidUrl(rawUrl)) {
             if (BASE_WEB_URL != null && BASE_WEB_URL.startsWith("file:///android_asset/")) {
@@ -555,11 +778,24 @@ public class MainActivity extends AppCompatActivity {
             }
         }
         if (rawUrl.startsWith("file:///android_asset/")) {
+            hideNoInternetPopup();
             String assetSub = rawUrl.substring("file:///android_asset/".length());
             webView.clearCache(true);
             webView.loadUrl("https://appassets.androidplatform.net/assets/" + assetSub);
             return;
         }
+        if (!isNetworkAvailable()) {
+            if (activeOfflineModeEnabled) {
+                hideNoInternetPopup();
+                webView.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ONLY);
+                webView.loadUrl(rawUrl);
+            } else {
+                showNoInternetPopup("Please check your Wi-Fi or mobile data connection and try again.");
+            }
+            return;
+        }
+        hideNoInternetPopup();
+        webView.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT);
         String target = rawUrl;
         if (activeConfigVersion > 0) {
             String sep = rawUrl.contains("?") ? "&" : "?";
@@ -746,6 +982,12 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         syncHandler.removeCallbacks(autoSyncRunnable);
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm != null && networkCallback != null) {
+                cm.unregisterNetworkCallback(networkCallback);
+            }
+        } catch (Exception ignored) {}
         super.onDestroy();
     }
 
