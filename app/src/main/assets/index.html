@@ -1060,10 +1060,23 @@ function applyAppConfig(cfg) {
     });
     document.title = cfg.appName + ' — Modern Messaging';
   }
+  const bf = cfg.brandFont || 'sans-serif';
+  const gFonts = ['Inter','Poppins','Roboto','Montserrat','Nunito','Oswald','Playfair Display','Merriweather','Dancing Script','Pacifico','Caveat','JetBrains Mono'];
+  const matchedGf = gFonts.find(gf => bf.indexOf(gf) !== -1);
+  if (matchedGf && navigator.onLine !== false) {
+    let gfLink = document.getElementById('nirva-brand-gfont');
+    if (!gfLink) {
+      gfLink = document.createElement('link');
+      gfLink.id = 'nirva-brand-gfont';
+      gfLink.rel = 'stylesheet';
+      document.head.appendChild(gfLink);
+    }
+    gfLink.href = 'https://fonts.googleapis.com/css2?family=' + encodeURIComponent(matchedGf) + ':ital,wght@0,400;0,500;0,600;0,700;0,800;0,900;1,400;1,700;1,800&display=swap';
+  }
   const ht = document.getElementById('header-title');
   if (ht) {
     ht.style.color = cfg.brandColor || '#25D366';
-    ht.style.fontFamily = cfg.brandFont || 'sans-serif';
+    ht.style.fontFamily = bf;
     ht.style.fontSize = (Number(cfg.brandSize) || 24) + 'px';
     ht.style.fontWeight = cfg.brandWeight || '800';
     ht.style.fontStyle = cfg.brandItalic ? 'italic' : 'normal';
@@ -3322,10 +3335,10 @@ function clearShortsSearch() {
   loadShortsFeed(true);
 }
 
-function ytCommand(iframe, func) {
+function ytCommand(iframe, func, args) {
   if (!iframe || !iframe.contentWindow) return;
   try {
-    iframe.contentWindow.postMessage(JSON.stringify({ event: 'command', func: func, args: [] }), '*');
+    iframe.contentWindow.postMessage(JSON.stringify({ event: 'command', func: func, args: Array.isArray(args) ? args : [] }), '*');
   } catch (e) {}
 }
 
@@ -3383,8 +3396,8 @@ function renderShortsFeed() {
               </div>
               <span class="text-[11px] font-bold">${s.sharesCount || 0}</span>
             </button>
-            <button onclick="event.stopPropagation();toggleShortsMute()" class="w-10 h-10 rounded-full bg-white/15 backdrop-blur flex items-center justify-center text-white" title="Mute/Unmute">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072M12 6l-4 4H4v4h4l4 4V6z"/></svg>
+            <button onclick="event.stopPropagation();toggleShortsMute()" class="shorts-mute-btn w-10 h-10 rounded-full ${state.shortsMuted ? 'bg-white/15' : 'bg-primary'} backdrop-blur flex items-center justify-center text-white" title="Mute/Unmute">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">${state.shortsMuted ? '<path stroke-linecap="round" stroke-linejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15zM17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2"/>' : '<path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072M12 6l-4 4H4v4h4l4 4V6z"/>'}</svg>
             </button>
           </div>
         </div>
@@ -3422,7 +3435,12 @@ function renderShortsFeed() {
         }
         if (yt) {
           ytCommand(yt, 'playVideo');
-          ytCommand(yt, state.shortsMuted ? 'mute' : 'unMute');
+          if (state.shortsMuted) {
+            ytCommand(yt, 'mute');
+          } else {
+            ytCommand(yt, 'unMute');
+            ytCommand(yt, 'setVolume', [100]);
+          }
         } else if (vid) {
           vid.preload = 'auto';
           vid.muted = state.shortsMuted;
@@ -3447,11 +3465,32 @@ function toggleShortPlayPause(idx) {
   else vid.pause();
 }
 
+function updateShortsMuteButtons() {
+  const mutedIcon = '<path stroke-linecap="round" stroke-linejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15zM17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2"/>';
+  const unmutedIcon = '<path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072M12 6l-4 4H4v4h4l4 4V6z"/>';
+  document.querySelectorAll('.shorts-mute-btn').forEach(btn => {
+    btn.classList.toggle('bg-white/15', state.shortsMuted);
+    btn.classList.toggle('bg-primary', !state.shortsMuted);
+    const svg = btn.querySelector('svg');
+    if (svg) svg.innerHTML = state.shortsMuted ? mutedIcon : unmutedIcon;
+  });
+}
+
 function toggleShortsMute() {
   state.shortsMuted = !state.shortsMuted;
-  document.querySelectorAll('#shorts-feed-container video').forEach(v => { v.muted = state.shortsMuted; });
+  updateShortsMuteButtons();
+  document.querySelectorAll('#shorts-feed-container video').forEach(v => {
+    v.muted = state.shortsMuted;
+    if (!state.shortsMuted && v.paused && v.readyState >= 2) v.play().catch(() => {});
+  });
   document.querySelectorAll('#shorts-feed-container iframe').forEach(ifr => {
-    ytCommand(ifr, state.shortsMuted ? 'mute' : 'unMute');
+    if (state.shortsMuted) {
+      ytCommand(ifr, 'mute');
+    } else {
+      ytCommand(ifr, 'unMute');
+      ytCommand(ifr, 'setVolume', [100]);
+      ytCommand(ifr, 'playVideo');
+    }
   });
 }
 
@@ -3562,7 +3601,16 @@ function submitUserShortUpload() {
     try {
       const data = JSON.parse(xhr.responseText || '{}');
       if (xhr.status >= 200 && xhr.status < 300 && data.secure_url) {
-        const compressedUrl = data.secure_url.replace('/video/upload/', '/video/upload/q_auto:good,vc_auto/');
+        const qPref = String((state.appConfig && state.appConfig.shortsQuality) || '240');
+        const qTransMap = {
+          '144': 'w_144,c_limit,q_auto:low,vc_auto',
+          '240': 'w_240,c_limit,q_auto:low,vc_auto',
+          '360': 'w_360,c_limit,q_auto:eco,vc_auto',
+          '480': 'w_480,c_limit,q_auto:good,vc_auto',
+          '720': 'w_720,c_limit,q_auto:good,vc_auto',
+          '1080': 'w_1080,c_limit,q_auto:best,vc_auto'
+        };
+        const compressedUrl = data.secure_url.replace('/video/upload/', '/video/upload/' + (qTransMap[qPref] || qTransMap['240']) + '/');
         let thumbnailUrl = data.secure_url.replace('/video/upload/', '/video/upload/so_1,w_480,c_fill/').replace(/\.[a-z0-9]+$/i, '.jpg');
         const thumbFile = document.getElementById('up-short-thumb')?.files?.[0];
         if (thumbFile) {
