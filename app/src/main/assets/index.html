@@ -2237,9 +2237,23 @@ async function preloadAllChatsInBackground() {
 }
 
 function pauseAllShorts() {
-  document.querySelectorAll('#shorts-feed-container video').forEach(v => { try { v.pause(); } catch (e) {} });
-  document.querySelectorAll('#shorts-feed-container iframe').forEach(ifr => { ytCommand(ifr, 'pauseVideo'); });
+  document.querySelectorAll('#shorts-feed-container video').forEach(v => {
+    v.muted = true;
+    try { v.pause(); } catch (e) {}
+  });
+  document.querySelectorAll('#shorts-feed-container iframe').forEach(ifr => {
+    ytCommand(ifr, 'mute');
+    ytCommand(ifr, 'pauseVideo');
+    if (ifr.getAttribute('src') !== 'about:blank') {
+      ifr.setAttribute('src', 'about:blank');
+    }
+  });
 }
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) pauseAllShorts();
+});
+window.addEventListener('pagehide', pauseAllShorts);
 
 function openGuestSignInPrompt(reason) {
   showModal(`
@@ -3364,9 +3378,12 @@ function renderShortsFeed() {
   if (_shortWatchTimer) { clearTimeout(_shortWatchTimer); _shortWatchTimer = null; }
   container.innerHTML = state.shorts.map((s, idx) => {
     const isYt = Boolean(s.isYoutube && s.youtubeId);
+    const ytOrigin = (location.origin && location.origin.indexOf('http') === 0) ? ('&origin=' + encodeURIComponent(location.origin)) : '';
+    const ytBase = escapeHtml(s.videoUrl) + ytOrigin;
+    const ytInitSrc = idx === 0 ? (ytBase + (state.shortsMuted ? '&mute=1' : '&mute=0') + '&autoplay=1') : 'about:blank';
     const mediaHtml = isYt
-      ? `<iframe id="short-yt-${idx}" data-yt-id="${escapeHtml(s.youtubeId)}" src="${escapeHtml(s.videoUrl)}${state.shortsMuted ? '&mute=1' : '&mute=0'}${location.origin && location.origin.indexOf('http')===0 ? '&origin=' + encodeURIComponent(location.origin) : ''}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen style="width:100%;height:100%;border:0;display:block;"></iframe><div class="absolute inset-y-14 left-0 w-10 z-20" style="touch-action:pan-y;"></div>`
-      : `<video id="short-video-${idx}" src="${escapeHtml(s.videoUrl || DEFAULT_SHORTS_FALLBACK[idx % DEFAULT_SHORTS_FALLBACK.length].videoUrl)}" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src='https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4';this.play().catch(()=>{});}" ${idx === 0 ? 'autoplay' : ''} ${state.shortsMuted ? 'muted' : ''} playsinline loop poster="${escapeHtml(s.thumbnailUrl || '')}" preload="metadata" style="width:100%;height:100%;object-fit:cover;display:block;"></video>`;
+      ? `<iframe id="short-yt-${idx}" data-yt-id="${escapeHtml(s.youtubeId)}" data-base-src="${ytBase}" src="${ytInitSrc}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen style="width:100%;height:100%;border:0;display:block;"></iframe><div class="absolute inset-y-14 left-0 w-10 z-20" style="touch-action:pan-y;"></div>`
+      : `<video id="short-video-${idx}" src="${escapeHtml(s.videoUrl || DEFAULT_SHORTS_FALLBACK[idx % DEFAULT_SHORTS_FALLBACK.length].videoUrl)}" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src='https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4';this.play().catch(()=>{});}" ${idx === 0 ? 'autoplay' : ''} ${state.shortsMuted ? 'muted' : ''} playsinline loop poster="${escapeHtml(s.thumbnailUrl || '')}" preload="${idx === 0 ? 'auto' : 'none'}" style="width:100%;height:100%;object-fit:cover;display:block;"></video>`;
     return `
     <div class="short-slide" data-short-idx="${idx}">
       <div class="short-frame-wrap" ${isYt ? '' : `onclick="toggleShortPlayPause(${idx})"`}>
@@ -3406,11 +3423,28 @@ function renderShortsFeed() {
   }).join('');
 
   function preloadUpcomingShorts(activeIdx) {
-    [activeIdx + 1, activeIdx + 2].forEach(nIdx => {
-      const nv = document.getElementById('short-video-' + nIdx);
-      if (nv && nv.preload !== 'auto') {
-        nv.preload = 'auto';
-        if (nv.readyState === 0) nv.load();
+    const nv = document.getElementById('short-video-' + (activeIdx + 1));
+    if (nv && nv.preload === 'none') {
+      nv.preload = 'metadata';
+    }
+  }
+
+  function silenceAllExcept(activeIdx) {
+    document.querySelectorAll('#shorts-feed-container video').forEach(v => {
+      const vIdx = Number(v.id.replace('short-video-', ''));
+      if (vIdx !== activeIdx) {
+        v.muted = true;
+        try { v.pause(); } catch (e) {}
+      }
+    });
+    document.querySelectorAll('#shorts-feed-container iframe').forEach(ifr => {
+      const yIdx = Number(ifr.id.replace('short-yt-', ''));
+      if (yIdx !== activeIdx) {
+        ytCommand(ifr, 'mute');
+        ytCommand(ifr, 'pauseVideo');
+        if (Math.abs(yIdx - activeIdx) > 1 && ifr.getAttribute('src') !== 'about:blank') {
+          ifr.setAttribute('src', 'about:blank');
+        }
       }
     });
   }
@@ -3423,6 +3457,7 @@ function renderShortsFeed() {
       const vid = document.getElementById('short-video-' + idx);
       const yt = document.getElementById('short-yt-' + idx);
       if (entry.isIntersecting) {
+        silenceAllExcept(idx);
         if (_shortWatchTimer) clearTimeout(_shortWatchTimer);
         _shortWatchTimer = setTimeout(() => {
           if (item && item.category) trackShortBehavior(item.category, 2);
@@ -3434,12 +3469,20 @@ function renderShortsFeed() {
           }, 450);
         }
         if (yt) {
-          ytCommand(yt, 'playVideo');
-          if (state.shortsMuted) {
-            ytCommand(yt, 'mute');
+          const curSrc = yt.getAttribute('src') || '';
+          const baseSrc = yt.getAttribute('data-base-src') || '';
+          if (!curSrc || curSrc === 'about:blank') {
+            if (baseSrc) {
+              yt.setAttribute('src', baseSrc + (state.shortsMuted ? '&mute=1' : '&mute=0') + '&autoplay=1');
+            }
           } else {
-            ytCommand(yt, 'unMute');
-            ytCommand(yt, 'setVolume', [100]);
+            ytCommand(yt, 'playVideo');
+            if (state.shortsMuted) {
+              ytCommand(yt, 'mute');
+            } else {
+              ytCommand(yt, 'unMute');
+              ytCommand(yt, 'setVolume', [100]);
+            }
           }
         } else if (vid) {
           vid.preload = 'auto';
@@ -3449,8 +3492,13 @@ function renderShortsFeed() {
           else vid.addEventListener('canplay', () => preloadUpcomingShorts(idx), { once: true });
         }
       } else {
-        if (yt) ytCommand(yt, 'pauseVideo');
-        else if (vid) vid.pause();
+        if (yt) {
+          ytCommand(yt, 'mute');
+          ytCommand(yt, 'pauseVideo');
+        } else if (vid) {
+          vid.muted = true;
+          try { vid.pause(); } catch (e) {}
+        }
       }
     });
   }, { root: container, threshold: 0.65 });
@@ -3510,8 +3558,8 @@ function openUploadShortModal() {
   const cPreset = state.appConfig && state.appConfig.cloudinaryPreset;
   if (!cName || !cPreset) {
     showModal(`
-      <h3 class="text-base font-bold mb-2">Upload Setup Pending</h3>
-      <p class="text-xs text-slate-500 dark:text-slate-300 mb-4">Admin Panel -> Content & Backup -> Shorts Config में Cloudinary Cloud Name और Unsigned Upload Preset सेट करें ताकि वीडियो बिना 15 GB Drive भरे ऑटो-कंप्रेस होकर अपलोड हों।</p>
+      <h3 class="text-base font-bold mb-2">Coming Soon</h3>
+      <p class="text-xs text-slate-500 dark:text-slate-300 mb-4">Short वीडियो अपलोड करने की सुविधा जल्द ही शुरू की जाएगी।</p>
       <button onclick="closeModal()" class="w-full py-2.5 rounded-xl bg-primary text-white text-xs font-bold">OK</button>
     `);
     return;
